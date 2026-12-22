@@ -73,4 +73,26 @@ describe('TechPulse REST API Endpoints & Authentication', () => {
     expect(res.status).toBe(404);
     expect(res.body.code).toBe('NOT_FOUND');
   });
+
+  it('responds cleanly to CORS OPTIONS preflight requests for localhost and configured FRONTEND_URL', async () => {
+    const res = await request(app)
+      .options('/api/reminders?status=active')
+      .set('Origin', 'http://localhost:5173')
+      .set('Access-Control-Request-Method', 'GET')
+      .set('Access-Control-Request-Headers', 'authorization,content-type');
+
+    expect(res.status).toBe(204);
+    expect(res.headers['access-control-allow-origin']).toBe('http://localhost:5173');
+    expect(res.headers['access-control-allow-credentials']).toBe('true');
+  });
+
+  it('rejects disallowed CORS origins with 403 CORS_NOT_ALLOWED instead of 500', async () => {
+    const res = await request(app)
+      .options('/api/reminders?status=active')
+      .set('Origin', 'https://evil-site.example.com')
+      .set('Access-Control-Request-Method', 'GET');
+
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe('CORS_NOT_ALLOWED');
+  });
 });

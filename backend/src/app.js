@@ -21,27 +21,57 @@ export function createApp() {
   const app = express();
 
   app.set('trust proxy', 1);
-  app.use(helmet());
 
-  const allowedOrigins = env.frontendUrl
-    .split(',')
-    .map((o) => o.trim())
-    .filter(Boolean);
+  const normalizeOrigin = (value) => String(value || '').trim().replace(/\/+$/, '').toLowerCase();
+
+  const allowedOrigins = new Set(
+    env.frontendUrl
+      .split(',')
+      .map(normalizeOrigin)
+      .filter(Boolean)
+  );
+
+  const isOriginAllowed = (origin) => {
+    if (!origin) return true;
+    const normalized = normalizeOrigin(origin);
+    if (allowedOrigins.has('*')) return true;
+    if (allowedOrigins.has(normalized)) return true;
+    if (/^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(normalized)) return true;
+
+    // Support wildcard patterns in FRONTEND_URL like https://*.vercel.app or https://techpulse-*.onrender.com
+    for (const pattern of allowedOrigins) {
+      if (pattern.includes('*')) {
+        const regexStr = '^' + pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[a-z0-9-]+') + '$';
+        if (new RegExp(regexStr, 'i').test(normalized)) return true;
+      }
+    }
+    return false;
+  };
+
+  const corsOptions = {
+    origin(origin, callback) {
+      if (isOriginAllowed(origin)) {
+        return callback(null, true);
+      }
+      const err = new Error(
+        `Origin ${origin} not allowed by CORS. Add it to FRONTEND_URL on the backend service.`
+      );
+      err.statusCode = 403;
+      err.code = 'CORS_NOT_ALLOWED';
+      return callback(err);
+    },
+    credentials: true,
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Cron-Secret'],
+    optionsSuccessStatus: 204,
+  };
+
+  app.use(cors(corsOptions));
+  app.options('*', cors(corsOptions));
 
   app.use(
-    cors({
-      origin(origin, callback) {
-        if (!origin) return callback(null, true);
-        if (
-          allowedOrigins.includes(origin) ||
-          /^http:\/\/localhost:\d+$/.test(origin) ||
-          /^http:\/\/127\.0\.0\.1:\d+$/.test(origin)
-        ) {
-          return callback(null, true);
-        }
-        return callback(new Error(`Origin ${origin} not allowed by CORS`));
-      },
-      credentials: true,
+    helmet({
+      crossOriginResourcePolicy: { policy: 'cross-origin' },
     })
   );
 
@@ -56,6 +86,7 @@ export function createApp() {
     max: 600,
     standardHeaders: true,
     legacyHeaders: false,
+    skip: (req) => req.method === 'OPTIONS',
   });
   app.use('/api', apiLimiter);
 

@@ -7,12 +7,14 @@ import type {
   DashboardStatsResponse,
   DiscoveredFeed,
   FeedPreview,
+  LinksStats,
   NewsScope,
   Note,
   NoteStats,
   NotificationLog,
   NotificationPreferences,
   Reminder,
+  SavedLink,
   Source,
   SourcePreset,
   Task,
@@ -310,6 +312,49 @@ export const api = {
   async deleteNote(id: string) {
     if (!isSupabaseConfigured) return previewStore.deleteNote(id);
     return requestJson(`/api/notes/${id}`, { method: 'DELETE' });
+  },
+
+  async getLinks(params: Record<string, string | undefined> = {}): Promise<{
+    links: SavedLink[];
+    groups: string[];
+    groupCounts: Record<string, number>;
+    stats: LinksStats;
+  }> {
+    if (!isSupabaseConfigured) return previewStore.getLinks(params);
+    const search = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => {
+      if (v && v !== 'all') search.set(k, v);
+    });
+    const qs = search.toString();
+    return requestJson(`/api/links${qs ? `?${qs}` : ''}`);
+  },
+
+  async createLink(payload: Partial<SavedLink>): Promise<{ link: SavedLink }> {
+    if (!isSupabaseConfigured) return previewStore.createLink(payload);
+    return requestJson('/api/links', { method: 'POST', body: JSON.stringify(payload) });
+  },
+
+  async updateLink(id: string, payload: Partial<SavedLink>): Promise<{ link: SavedLink }> {
+    if (!isSupabaseConfigured) return previewStore.updateLink(id, payload);
+    return requestJson(`/api/links/${id}`, { method: 'PUT', body: JSON.stringify(payload) });
+  },
+
+  async recordLinkClick(id: string) {
+    if (!isSupabaseConfigured) return previewStore.recordLinkClick(id);
+    return requestJson(`/api/links/${id}/click`, { method: 'POST' });
+  },
+
+  async renameLinkGroup(old_name: string, new_name: string) {
+    if (!isSupabaseConfigured) return previewStore.renameLinkGroup(old_name, new_name);
+    return requestJson('/api/links/groups/rename', {
+      method: 'POST',
+      body: JSON.stringify({ old_name, new_name }),
+    });
+  },
+
+  async deleteLink(id: string) {
+    if (!isSupabaseConfigured) return previewStore.deleteLink(id);
+    return requestJson(`/api/links/${id}`, { method: 'DELETE' });
   },
 
   async getSettings(): Promise<{ profile: UserProfile; notificationPreferences: NotificationPreferences }> {

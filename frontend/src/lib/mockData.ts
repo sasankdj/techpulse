@@ -7,6 +7,8 @@ import type {
   NotificationLog,
   NotificationPreferences,
   Reminder,
+  SavedLink,
+  LinksStats,
   Source,
   SourcePreset,
   Task,
@@ -453,6 +455,53 @@ const INITIAL_GENERAL_ARTICLES: Article[] = [
   },
 ];
 
+const INITIAL_PREVIEW_LINKS: SavedLink[] = [
+  {
+    id: 'lnk-1',
+    title: 'GitHub',
+    url: 'https://github.com',
+    description: 'Repositories, pull requests, and open-source projects.',
+    group_name: 'Dev Tools',
+    favicon_url: 'https://github.com/favicon.ico',
+    is_pinned: true,
+    click_count: 14,
+    created_at: new Date(now - 72 * 3600000).toISOString(),
+  },
+  {
+    id: 'lnk-2',
+    title: 'Supabase Dashboard',
+    url: 'https://supabase.com/dashboard',
+    description: 'PostgreSQL database, SQL Editor, Auth & RLS settings.',
+    group_name: 'Dev Tools',
+    favicon_url: 'https://supabase.com/favicon.ico',
+    is_pinned: true,
+    click_count: 9,
+    created_at: new Date(now - 48 * 3600000).toISOString(),
+  },
+  {
+    id: 'lnk-3',
+    title: 'LeetCode Study Plan',
+    url: 'https://leetcode.com/problemset/',
+    description: 'Daily DSA practice problems.',
+    group_name: 'Learning',
+    favicon_url: 'https://leetcode.com/favicon.ico',
+    is_pinned: false,
+    click_count: 7,
+    created_at: new Date(now - 36 * 3600000).toISOString(),
+  },
+  {
+    id: 'lnk-4',
+    title: 'Times of India',
+    url: 'https://timesofindia.indiatimes.com',
+    description: 'Daily India and World headlines.',
+    group_name: 'News',
+    favicon_url: 'https://timesofindia.indiatimes.com/favicon.ico',
+    is_pinned: false,
+    click_count: 5,
+    created_at: new Date(now - 12 * 3600000).toISOString(),
+  },
+];
+
 const STORAGE_KEY = 'techpulse_preview_state_v2';
 
 interface PreviewState {
@@ -461,6 +510,7 @@ interface PreviewState {
   tasks: Task[];
   reminders: Reminder[];
   notes: Note[];
+  links: SavedLink[];
   profile: UserProfile;
   prefs: NotificationPreferences;
   logs: NotificationLog[];
@@ -475,6 +525,7 @@ function loadState(): PreviewState {
         ...parsed,
         sources: parsed.sources || PREVIEW_SOURCES,
         notes: parsed.notes || INITIAL_PREVIEW_NOTES,
+        links: parsed.links || INITIAL_PREVIEW_LINKS,
       };
     }
   } catch {
@@ -490,6 +541,7 @@ function loadState(): PreviewState {
     tasks: INITIAL_PREVIEW_TASKS,
     reminders: INITIAL_PREVIEW_REMINDERS,
     notes: INITIAL_PREVIEW_NOTES,
+    links: INITIAL_PREVIEW_LINKS,
     profile: {
       id: 'preview-user',
       email: 'preview@techpulse.local',
@@ -944,6 +996,128 @@ export const previewStore = {
     return { deleted: true, id };
   },
 
+  getLinks(params: Record<string, string | undefined> = {}): {
+    links: SavedLink[];
+    groups: string[];
+    groupCounts: Record<string, number>;
+    stats: LinksStats;
+  } {
+    const state = loadState();
+    const all = state.links || [];
+    const groupCounts: Record<string, number> = {};
+    all.forEach((l) => {
+      const g = l.group_name || 'General';
+      groupCounts[g] = (groupCounts[g] || 0) + 1;
+    });
+    const groups = Object.keys(groupCounts).sort((a, b) => a.localeCompare(b));
+
+    let filtered = [...all];
+    if (params.group && params.group !== 'all') {
+      filtered = filtered.filter((l) => (l.group_name || 'General').toLowerCase() === params.group!.toLowerCase());
+    }
+    if (params.pinned === 'true') {
+      filtered = filtered.filter((l) => l.is_pinned);
+    }
+    if (params.q) {
+      const q = params.q.toLowerCase();
+      filtered = filtered.filter(
+        (l) =>
+          l.title.toLowerCase().includes(q) ||
+          l.url.toLowerCase().includes(q) ||
+          (l.description || '').toLowerCase().includes(q) ||
+          l.group_name.toLowerCase().includes(q)
+      );
+    }
+    filtered.sort((a, b) => Number(b.is_pinned) - Number(a.is_pinned) || b.created_at.localeCompare(a.created_at));
+    return {
+      links: filtered,
+      groups,
+      groupCounts,
+      stats: {
+        total: all.length,
+        groups: groups.length,
+        pinned: all.filter((l) => l.is_pinned).length,
+      },
+    };
+  },
+
+  createLink(payload: Partial<SavedLink>): { link: SavedLink } {
+    const state = loadState();
+    const rawUrl = (payload.url || '').trim();
+    const safeUrl = /^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`;
+    let favicon = null;
+    try {
+      favicon = `${new URL(safeUrl).origin}/favicon.ico`;
+    } catch {
+      favicon = null;
+    }
+    const link: SavedLink = {
+      id: `lnk-${Date.now()}`,
+      title: payload.title || 'Saved Link',
+      url: safeUrl,
+      description: payload.description || null,
+      group_name: payload.group_name || 'General',
+      favicon_url: favicon,
+      is_pinned: payload.is_pinned ?? false,
+      click_count: 0,
+      created_at: new Date().toISOString(),
+    };
+    state.links = [link, ...(state.links || [])];
+    saveState(state);
+    return { link };
+  },
+
+  updateLink(id: string, patch: Partial<SavedLink>): { link: SavedLink } {
+    const state = loadState();
+    const existing = (state.links || []).find((l) => l.id === id);
+    const updated: SavedLink = {
+      ...(existing || {
+        id,
+        title: 'Link',
+        url: 'https://example.com',
+        group_name: 'General',
+        is_pinned: false,
+        click_count: 0,
+        created_at: new Date().toISOString(),
+      }),
+      ...patch,
+      updated_at: new Date().toISOString(),
+    };
+    state.links = (state.links || []).map((l) => (l.id === id ? updated : l));
+    saveState(state);
+    return { link: updated };
+  },
+
+  recordLinkClick(id: string) {
+    const state = loadState();
+    state.links = (state.links || []).map((l) =>
+      l.id === id ? { ...l, click_count: (l.click_count || 0) + 1 } : l
+    );
+    saveState(state);
+    return { ok: true };
+  },
+
+  renameLinkGroup(oldName: string, newName: string) {
+    const state = loadState();
+    let updated = 0;
+    state.links = (state.links || []).map((l) => {
+      if (l.group_name === oldName) {
+        updated += 1;
+        return { ...l, group_name: newName };
+      }
+      return l;
+    });
+    saveState(state);
+    return { updated };
+  },
+
+  deleteLink(id: string) {
+    const state = loadState();
+    state.links = (state.links || []).filter((l) => l.id !== id);
+    saveState(state);
+    return { deleted: true, id };
+  },
+
   getDashboardStats(scope: string = 'all'): DashboardStatsResponse {
     const state = loadState();
     const { stats } = this.getTasks({});
@@ -959,6 +1133,8 @@ export const previewStore = {
     const latestNews = [...scopedArticles]
       .sort((a, b) => new Date(b.published_at).getTime() - new Date(a.published_at).getTime())
       .slice(0, 6);
+    const activeNotes = (state.notes || []).filter((n) => !n.is_archived);
+    const allLinks = state.links || [];
 
     return {
       scope: (scope === 'tech' || scope === 'general' ? scope : 'all'),
@@ -976,7 +1152,14 @@ export const previewStore = {
       latestNews,
       tasks: { stats, today: todayTasks },
       reminders: { upcoming: upcomingReminders },
-      notes: { count: (state.notes || []).filter((n) => !n.is_archived).length },
+      notes: {
+        count: activeNotes.length,
+        recent: activeNotes.slice(0, 3),
+      },
+      links: {
+        count: allLinks.length,
+        recent: allLinks.slice(0, 6),
+      },
       notifications: {
         browserEnabled: state.prefs.browser_enabled,
         telegramEnabled: state.prefs.telegram_enabled,

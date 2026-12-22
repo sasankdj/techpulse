@@ -14,6 +14,7 @@ import {
   CheckSquare,
   BellRing,
   Bookmark,
+  Link2,
   StickyNote,
   Rss,
   Radio,
@@ -48,6 +49,7 @@ export const SIDEBAR_NAV_ITEMS: NavItem[] = [
   { id: 'tasks', label: 'My Tasks', path: '/tasks', icon: CheckSquare, section: 'productivity' },
   { id: 'reminders', label: 'Reminders', path: '/reminders', icon: BellRing, section: 'productivity' },
   { id: 'notes', label: 'Notes', path: '/notes', icon: StickyNote, section: 'productivity' },
+  { id: 'links', label: 'Important Links', path: '/links', icon: Link2, section: 'productivity' },
   { id: 'saved', label: 'Saved Articles', path: '/saved', icon: Bookmark, section: 'productivity' },
 
   { id: 'sources', label: 'Sources', path: '/sources', icon: Rss, section: 'system' },

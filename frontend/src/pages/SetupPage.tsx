@@ -95,7 +95,8 @@ export function SetupPage() {
 {`1. 20261117000001_initial_schema.sql
 2. 20261117000002_rls_policies.sql
 3. 20261117000003_seed_categories_and_sources.sql
-4. 20261222000001_v2_features.sql  (General news, Sources, Notes, Task alerts)`}
+4. 20261222000001_v2_features.sql  (General news, Sources, Notes, Task alerts)
+5. 20261222000002_links_and_custom_reminders.sql  (Important Links + Groups)`}
           </pre>
         </Card>
 

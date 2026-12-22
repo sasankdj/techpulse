@@ -11,6 +11,7 @@ import { SourcesPage } from './pages/SourcesPage';
 import { TasksPage } from './pages/TasksPage';
 import { RemindersPage } from './pages/RemindersPage';
 import { NotesPage } from './pages/NotesPage';
+import { LinksPage } from './pages/LinksPage';
 import { NotificationsPage } from './pages/NotificationsPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { AuthPage } from './pages/AuthPage';
@@ -106,6 +107,14 @@ export default function App() {
                   element={
                     <ProtectedRoute>
                       <NotesPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/links"
+                  element={
+                    <ProtectedRoute>
+                      <LinksPage />
                     </ProtectedRoute>
                   }
                 />

@@ -45,6 +45,18 @@ describe('v2 Features — Recurrence, General News, Discovery & Notes', () => {
     expect(
       computeNextOccurrence(base, 'custom:weekdays:1,3,5@09:30', now, 'Asia/Kolkata')
     ).toBe('2026-12-23T04:00:00.000Z');
+
+    // Every 3 days at 11:30 IST (06:00 UTC): same day 11:30 IST hasn't passed at 08:00 IST
+    expect(
+      computeNextOccurrence(base, 'custom:3:days@11:30', now, 'Asia/Kolkata')
+    ).toBe('2026-12-22T06:00:00.000Z');
+
+    // Specific custom dates (24/10/2026 11:30 IST == 06:00 UTC, 28/10/2026 15:00 IST == 09:30 UTC)
+    const datesRule = 'custom:dates:2026-10-24T11:30,2026-10-28T15:00';
+    expect(isValidRecurrenceRule(datesRule)).toBe(true);
+    expect(
+      computeNextOccurrence('2026-10-24T06:00:00.000Z', datesRule, new Date('2026-10-24T06:00:10.000Z'), 'Asia/Kolkata')
+    ).toBe('2026-10-28T09:30:00.000Z');
   });
 
   it('classifies general news into India/World/Sports/Business without falsely assigning programming', () => {
@@ -90,12 +102,14 @@ describe('v2 Features — Recurrence, General News, Discovery & Notes', () => {
     expect(presetsRes.status).toBe(200);
     expect(presetsRes.body.presets.some((p) => p.name.includes('Times of India'))).toBe(true);
 
-    const [notesRes, addSourceRes] = await Promise.all([
+    const [notesRes, linksRes, addSourceRes] = await Promise.all([
       request(app).get('/api/notes'),
+      request(app).get('/api/links'),
       request(app).post('/api/sources').send({ name: 'Test', feed_url: 'https://example.com/rss' }),
     ]);
 
     expect(notesRes.status).toBe(401);
+    expect(linksRes.status).toBe(401);
     expect(addSourceRes.status).toBe(401);
   });
 });

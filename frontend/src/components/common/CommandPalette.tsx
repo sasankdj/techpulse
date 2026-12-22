@@ -4,6 +4,7 @@ import {
   BellRing,
   CheckSquare,
   Globe,
+  Link2,
   Moon,
   Newspaper,
   Rss,
@@ -59,6 +60,13 @@ export function CommandPalette({
         group: 'Quick Actions',
         icon: StickyNote,
         action: () => navigate('/notes'),
+      },
+      {
+        id: 'qa-links',
+        label: 'Open Important Links & Custom Groups',
+        group: 'Quick Actions',
+        icon: Link2,
+        action: () => navigate('/links'),
       },
       {
         id: 'qa-task',

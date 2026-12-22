@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Sparkles } from 'lucide-react';
+import { CalendarClock, Sparkles } from 'lucide-react';
 import type { NotificationChannel, Reminder } from '../../types';
-import { COMMON_TIMEZONES } from '../../lib/utils';
+import { COMMON_TIMEZONES, formatDateTimeInTz, localWallClockToUtcIso } from '../../lib/utils';
 import { Button, Modal } from '../ui/Primitives';
 import { RecurrenceBuilder } from '../common/RecurrenceBuilder';
 
@@ -20,6 +20,13 @@ function getDefaultDateTime() {
     date: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`,
     time: `${pad(d.getHours())}:${pad(d.getMinutes())}`,
   };
+}
+
+function formatDateInput(offsetDays: number) {
+  const d = new Date();
+  d.setDate(d.getDate() + offsetDays);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
 export function ReminderFormModal({
@@ -70,6 +77,16 @@ export function ReminderFormModal({
 
     const target = new Date();
     let rec = 'once';
+    let explicitDate: string | null = null;
+
+    // Parse DD/MM/YYYY or DD-MM-YYYY e.g. "24/10/2026"
+    const dmy = /\b(\d{1,2})[/-](\d{1,2})[/-](\d{4})\b/.exec(raw);
+    if (dmy) {
+      const day = String(Number(dmy[1])).padStart(2, '0');
+      const month = String(Number(dmy[2])).padStart(2, '0');
+      explicitDate = `${dmy[3]}-${month}-${day}`;
+    }
+
     if (/\bevery\s+minute\b/i.test(raw)) rec = 'every_minute';
     else if (/\bevery\s+(\d+)\s*min/i.test(raw)) {
       const m = /\bevery\s+(\d+)\s*min/i.exec(raw);
@@ -78,53 +95,75 @@ export function ReminderFormModal({
     else if (/\bevery\s+(\d+)\s*hour/i.test(raw)) {
       const m = /\bevery\s+(\d+)\s*hour/i.exec(raw);
       rec = `custom:${m ? m[1] : 2}:hours`;
+    } else if (/\bevery\s+(\d+)\s*day/i.test(raw)) {
+      const m = /\bevery\s+(\d+)\s*day/i.exec(raw);
+      rec = `custom:${m ? m[1] : 2}:days@11:30`;
     } else if (/\bevery\s+day\b|\bdaily\b/i.test(raw)) rec = 'daily';
     else if (/\bevery\s+sunday\b/i.test(raw)) rec = 'custom:weekdays:0@09:00';
     else if (/\bevery\s+monday\b/i.test(raw)) rec = 'custom:weekdays:1@09:00';
     else if (/\bevery\s+week\b|\bweekly\b/i.test(raw)) rec = 'weekly';
     else if (/\bevery\s+month\b|\bmonthly\b/i.test(raw)) rec = 'monthly';
 
-    if (/\btomorrow\b/i.test(raw)) {
+    const inDays = /\bin\s+(\d+)\s*days?\b/i.exec(raw);
+    if (inDays) {
+      target.setDate(target.getDate() + Number(inDays[1]));
+    } else if (/\btomorrow\b/i.test(raw)) {
       target.setDate(target.getDate() + 1);
     }
 
-    const timeMatch = /\bat\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b/i.exec(raw);
+    const timeMatch = /\b(?:at|on)\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b|\bat\s+(\d{1,2})(?::(\d{2}))?\b/i.exec(raw);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    let parsedTime = '09:00';
     if (timeMatch) {
-      let h = Number(timeMatch[1]);
-      const m = Number(timeMatch[2] || 0);
+      let h = Number(timeMatch[1] || timeMatch[4]);
+      const m = Number(timeMatch[2] || timeMatch[5] || 0);
       const ap = (timeMatch[3] || '').toLowerCase();
       if (ap === 'pm' && h < 12) h += 12;
       if (ap === 'am' && h === 12) h = 0;
-      target.setHours(h, m, 0, 0);
+      parsedTime = `${pad(h)}:${pad(m)}`;
       if (rec.startsWith('custom:weekdays:')) {
-        const pad = (n: number) => String(n).padStart(2, '0');
-        rec = rec.replace(/@\d{2}:\d{2}$/, `@${pad(h)}:${pad(m)}`);
+        rec = rec.replace(/@\d{2}:\d{2}$/, `@${parsedTime}`);
+      } else if (/^custom:\d+:days@/.test(rec)) {
+        rec = rec.replace(/@\d{2}:\d{2}$/, `@${parsedTime}`);
       }
     } else if (rec === 'every_minute' || rec.endsWith(':minutes')) {
       target.setMinutes(target.getMinutes() + 1, 0, 0);
-    } else {
-      target.setHours(9, 0, 0, 0);
+      parsedTime = `${pad(target.getHours())}:${pad(target.getMinutes())}`;
     }
 
     const cleaned = raw
       .replace(/^remind me (to |about )?/i, '')
-      .replace(/\b(tomorrow|today|every\s+(\d+\s*)?(minute|min|hour|day|week|month|sunday|monday))\b/gi, '')
-      .replace(/\bat\s+\d{1,2}(?::\d{2})?\s*(am|pm)?\b/gi, '')
+      .replace(/\b(on\s+)?\d{1,2}[/-]\d{1,2}[/-]\d{4}\b/gi, '')
+      .replace(/\b(in\s+\d+\s*days?|tomorrow|today|every\s+(\d+\s*)?(minute|min|hour|day|week|month|sunday|monday))\b/gi, '')
+      .replace(/\b(?:at|on)\s+\d{1,2}(?::\d{2})?\s*(am|pm)?\b/gi, '')
       .replace(/\s+/g, ' ')
       .trim();
 
-    const pad = (n: number) => String(n).padStart(2, '0');
     setTitle(cleaned ? cleaned.charAt(0).toUpperCase() + cleaned.slice(1) : raw);
-    setDate(`${target.getFullYear()}-${pad(target.getMonth() + 1)}-${pad(target.getDate())}`);
-    setTime(`${pad(target.getHours())}:${pad(target.getMinutes())}`);
+    setDate(explicitDate || `${target.getFullYear()}-${pad(target.getMonth() + 1)}-${pad(target.getDate())}`);
+    setTime(parsedTime);
     setRecurrenceRule(rec);
   };
+
+  const previewUtcIso = date && time ? localWallClockToUtcIso(date, time, timezone) : null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim() || !date || !time) return;
 
-    const remindAtIso = new Date(`${date}T${time}:00`).toISOString();
+    let effectiveDate = date;
+    let effectiveTime = time;
+    // If user picked Specific Dates and added items, anchor first trigger at earliest custom date
+    if (recurrenceRule.startsWith('custom:dates:')) {
+      const first = recurrenceRule.replace('custom:dates:', '').split(',')[0];
+      const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})$/.exec(first || '');
+      if (m) {
+        effectiveDate = m[1];
+        effectiveTime = m[2];
+      }
+    }
+
+    const remindAtIso = localWallClockToUtcIso(effectiveDate, effectiveTime, timezone);
 
     await onSubmit({
       title: title.trim(),
@@ -142,8 +181,8 @@ export function ReminderFormModal({
     <Modal
       open={open}
       onClose={onClose}
-      title={initialReminder ? 'Edit Reminder' : 'Schedule Reminder'}
-      description="Supports every minute, every hour, custom daily times, and custom weekday alerts."
+      title={initialReminder ? 'Edit Reminder' : 'Schedule Custom Reminder'}
+      description="Schedule an exact date & time (e.g. 24/10/2026 at 11:30 AM), every N days, specific weekdays, every hour, or every minute."
       maxWidth="max-w-xl"
     >
       <form onSubmit={handleSubmit} className="space-y-4">
@@ -151,14 +190,14 @@ export function ReminderFormModal({
           <div className="rounded-xl border border-indigo-500/20 bg-indigo-500/5 p-3">
             <label className="flex items-center gap-1.5 text-[11px] font-medium text-indigo-600 dark:text-indigo-400 mb-1.5">
               <Sparkles className="h-3.5 w-3.5" />
-              Quick natural-language fill (rule-based, AI-ready)
+              Quick natural-language fill
             </label>
             <div className="flex gap-2">
               <input
                 type="text"
                 value={quickText}
                 onChange={(e) => setQuickText(e.target.value)}
-                placeholder='e.g. "Drink water every hour" or "Study DSA tomorrow at 7 AM"'
+                placeholder='e.g. "Pay bill on 24/10/2026 at 11:30 am" or "Study every 3 days at 7 pm"'
                 className="flex-1 h-9 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0d0d10] px-2.5 text-xs focus:outline-none focus:border-indigo-500"
               />
               <Button type="button" size="sm" variant="secondary" onClick={applyQuickFill}>
@@ -177,7 +216,7 @@ export function ReminderFormModal({
             required
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            placeholder="e.g. Check server logs / Drink water / Study DSA"
+            placeholder="e.g. Exam registration / Project deadline / Water break"
             className="w-full h-10 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#0d0d10] px-3 text-sm focus:outline-none focus:border-indigo-500"
           />
         </div>
@@ -195,34 +234,66 @@ export function ReminderFormModal({
           />
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
-              First Trigger Date *
+        {/* Exact Custom Date & Time Picker */}
+        <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#121216] p-3.5 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <label className="flex items-center gap-1.5 text-xs font-semibold text-zinc-800 dark:text-zinc-200">
+              <CalendarClock className="h-4 w-4 text-indigo-500" />
+              Custom Date & Time
             </label>
-            <input
-              type="date"
-              required
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-              className="w-full h-9 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#0d0d10] px-3 text-xs focus:outline-none focus:border-indigo-500"
-            />
+            <span className="text-[11px] font-mono text-zinc-500">{timezone}</span>
           </div>
-          <div>
-            <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
-              First Trigger Time *
-            </label>
-            <input
-              type="time"
-              required
-              value={time}
-              onChange={(e) => setTime(e.target.value)}
-              className="w-full h-9 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#0d0d10] px-3 text-xs focus:outline-none focus:border-indigo-500"
-            />
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[11px] text-zinc-500 mb-1">Date (DD/MM/YYYY)</label>
+              <input
+                type="date"
+                required
+                value={date}
+                onChange={(e) => setDate(e.target.value)}
+                className="w-full h-9 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-[#0d0d10] px-2.5 text-xs font-mono focus:outline-none focus:border-indigo-500"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] text-zinc-500 mb-1">Time (AM/PM or 24h)</label>
+              <input
+                type="time"
+                required
+                value={time}
+                onChange={(e) => setTime(e.target.value)}
+                className="w-full h-9 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-[#0d0d10] px-2.5 text-xs font-mono focus:outline-none focus:border-indigo-500"
+              />
+            </div>
           </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            {[
+              { label: 'Today', offset: 0 },
+              { label: 'Tomorrow', offset: 1 },
+              { label: 'In 2 days', offset: 2 },
+              { label: 'In 5 days', offset: 5 },
+              { label: 'In 7 days', offset: 7 },
+            ].map((chip) => (
+              <button
+                key={chip.label}
+                type="button"
+                onClick={() => setDate(formatDateInput(chip.offset))}
+                className="rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-[#1a1a22] px-2 py-0.5 text-[11px] text-zinc-600 dark:text-zinc-300 hover:border-indigo-500"
+              >
+                {chip.label}
+              </button>
+            ))}
+          </div>
+
+          {previewUtcIso && (
+            <p className="text-[11px] text-indigo-600 dark:text-indigo-400 font-mono">
+              Will trigger: {formatDateTimeInTz(previewUtcIso, timezone)} ({timezone})
+            </p>
+          )}
         </div>
 
-        {/* Full Recurrence Builder */}
+        {/* Full Recurrence Builder (Specific Dates, Every N Days @ Time, Specific Weekdays, Daily Times, Every Hour, Every Minute) */}
         <RecurrenceBuilder value={recurrenceRule} onChange={setRecurrenceRule} />
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

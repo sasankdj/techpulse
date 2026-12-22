@@ -130,9 +130,12 @@ router.get('/stats', optionalAuth, async (req, res, next) => {
     };
     let bookmarkedCount = 0;
     let notesCount = 0;
+    let recentNotes = [];
+    let linksCount = 0;
+    let recentLinks = [];
 
     if (req.user) {
-      const [{ data: tasks }, { data: reminders }, { data: prefs }, { count: savedCount }, notesRes] =
+      const [{ data: tasks }, { data: reminders }, { data: prefs }, { count: savedCount }, notesRes, linksRes] =
         await Promise.all([
           supabase.from('tasks').select('*').eq('user_id', req.user.id).order('due_at', { ascending: true }),
           supabase
@@ -151,9 +154,19 @@ router.get('/stats', optionalAuth, async (req, res, next) => {
             .eq('is_bookmarked', true),
           supabase
             .from('notes')
-            .select('id', { count: 'exact', head: true })
+            .select('id, title, content, color, is_pinned, updated_at', { count: 'exact' })
             .eq('user_id', req.user.id)
-            .eq('is_archived', false),
+            .eq('is_archived', false)
+            .order('is_pinned', { ascending: false })
+            .order('updated_at', { ascending: false })
+            .limit(4),
+          supabase
+            .from('saved_links')
+            .select('id, title, url, group_name, favicon_url, is_pinned', { count: 'exact' })
+            .eq('user_id', req.user.id)
+            .order('is_pinned', { ascending: false })
+            .order('created_at', { ascending: false })
+            .limit(6),
         ]);
 
       const now = new Date();
@@ -184,6 +197,9 @@ router.get('/stats', optionalAuth, async (req, res, next) => {
       upcomingReminders = reminders || [];
       bookmarkedCount = savedCount || 0;
       notesCount = notesRes?.error ? 0 : notesRes?.count || 0;
+      recentNotes = notesRes?.error ? [] : notesRes?.data || [];
+      linksCount = linksRes?.error ? 0 : linksRes?.count || 0;
+      recentLinks = linksRes?.error ? [] : linksRes?.data || [];
 
       if (prefs) {
         notificationStatus = {
@@ -219,6 +235,11 @@ router.get('/stats', optionalAuth, async (req, res, next) => {
       },
       notes: {
         count: notesCount,
+        recent: recentNotes,
+      },
+      links: {
+        count: linksCount,
+        recent: recentLinks,
       },
       notifications: notificationStatus,
     });

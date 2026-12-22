@@ -12,11 +12,13 @@
  * - 'custom:N:minutes'          (e.g. 'custom:5:minutes', 'custom:15:minutes')
  * - 'custom:N:hours'            (e.g. 'custom:2:hours', 'custom:6:hours')
  * - 'custom:N:days'             (e.g. 'custom:3:days')
+ * - 'custom:N:days@HH:MM'       (e.g. 'custom:3:days@11:30' — every N days at exact local time)
  * - 'custom:N:weeks'            (e.g. 'custom:2:weeks')
  * - 'custom:time:HH:MM'         (every day at specific local HH:MM)
  * - 'custom:times:08:00,20:00'  (multiple local times per day)
  * - 'custom:weekdays:0,2,4'     (0=Sun .. 6=Sat)
  * - 'custom:weekdays:1,3,5@09:30' (specific local weekdays AT specific local HH:MM)
+ * - 'custom:dates:2026-10-24T11:30,2026-10-28T15:00' (specific custom calendar dates & times)
  */
 
 export const DEFAULT_TIMEZONE = 'Asia/Kolkata';
@@ -121,9 +123,11 @@ export function isValidRecurrenceRule(rule) {
   if (!rule || rule === 'once') return true;
   if (['every_minute', 'hourly', 'daily', 'weekly', 'monthly'].includes(rule)) return true;
   if (/^custom:\d+:(minutes|hours|days|weeks)$/i.test(rule)) return true;
+  if (/^custom:\d+:days@([01]\d|2[0-3]):([0-5]\d)$/i.test(rule)) return true;
   if (/^custom:time:([01]\d|2[0-3]):([0-5]\d)$/i.test(rule)) return true;
   if (/^custom:times:(([01]\d|2[0-3]):([0-5]\d))(,(([01]\d|2[0-3]):([0-5]\d)))*$/i.test(rule)) return true;
   if (/^custom:weekdays:[0-6](,[0-6])*(@([01]\d|2[0-3]):([0-5]\d))?$/i.test(rule)) return true;
+  if (/^custom:dates:(\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):([0-5]\d))(,(\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):([0-5]\d)))*$/i.test(rule)) return true;
   return false;
 }
 
@@ -162,6 +166,51 @@ export function computeNextOccurrence(currentIso, recurrenceRule, now = new Date
 
   const nowMs = new Date(now).getTime();
   const safeTz = getSafeTimezone(timezone);
+
+  // Specific custom dates & times: 'custom:dates:2026-10-24T11:30,2026-10-28T15:00'
+  const datesMatch = /^custom:dates:(.+)$/i.exec(rule);
+  if (datesMatch) {
+    const anchorMs = Math.max(base.getTime(), nowMs);
+    const parsedDates = datesMatch[1]
+      .split(',')
+      .map((token) => {
+        const m = /^(\d{4})-(\d{2})-(\d{2})T([01]\d|2[0-3]):([0-5]\d)$/.exec(token.trim());
+        if (!m) return null;
+        return localDateTimeToUtcDate(
+          {
+            year: Number(m[1]),
+            month: Number(m[2]),
+            day: Number(m[3]),
+            hour: Number(m[4]),
+            minute: Number(m[5]),
+          },
+          safeTz
+        );
+      })
+      .filter((d) => d && !Number.isNaN(d.getTime()))
+      .sort((a, b) => a.getTime() - b.getTime());
+
+    const nextDate = parsedDates.find((d) => d.getTime() > anchorMs);
+    return nextDate ? nextDate.toISOString() : null;
+  }
+
+  // Every N days at specific local time: 'custom:3:days@11:30'
+  const daysAtTimeMatch = /^custom:(\d+):days@([01]\d|2[0-3]):([0-5]\d)$/i.exec(rule);
+  if (daysAtTimeMatch) {
+    const stepDays = Math.max(1, Number(daysAtTimeMatch[1]));
+    const targetTime = { hour: Number(daysAtTimeMatch[2]), minute: Number(daysAtTimeMatch[3]) };
+    const anchorMs = Math.max(base.getTime(), nowMs);
+    const baseLocal = getLocalTimeParts(base, safeTz);
+    let cal = { year: baseLocal.year, month: baseLocal.month, day: baseLocal.day };
+    let candidate = localDateTimeToUtcDate({ ...cal, ...targetTime }, safeTz);
+    let guard = 0;
+    while (candidate.getTime() <= anchorMs && guard < 366) {
+      cal = addCalendarDays(cal, stepDays);
+      candidate = localDateTimeToUtcDate({ ...cal, ...targetTime }, safeTz);
+      guard += 1;
+    }
+    return candidate.getTime() > anchorMs ? candidate.toISOString() : null;
+  }
 
   // Fast arithmetic jump for minute & hourly intervals (prevents long loops after downtime)
   if (rule === 'every_minute') {

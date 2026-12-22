@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { formatRecurrenceLabel, getGreetingForTimezone } from './utils';
+import { formatRecurrenceLabel, getGreetingForTimezone, localWallClockToUtcIso } from './utils';
 import { SIDEBAR_NAV_ITEMS } from '../components/layout/navigation';
 
 describe('TechPulse Frontend Utilities & Navigation', () => {
@@ -15,8 +15,19 @@ describe('TechPulse Frontend Utilities & Navigation', () => {
     expect(formatRecurrenceLabel('weekly')).toBe('Weekly');
     expect(formatRecurrenceLabel('monthly')).toBe('Monthly');
     expect(formatRecurrenceLabel('custom:3:days')).toBe('Every 3 days');
+    expect(formatRecurrenceLabel('custom:3:days@11:30')).toBe('Every 3 days @ 11:30');
+    expect(formatRecurrenceLabel('custom:dates:2026-10-24T11:30,2026-10-28T15:00')).toBe(
+      '24/10/2026 11:30, 28/10/2026 15:00'
+    );
     expect(formatRecurrenceLabel('custom:weekdays:0')).toBe('Every Sun');
     expect(formatRecurrenceLabel('custom:weekdays:1,3,5@09:30')).toBe('Every Mon, Wed, Fri @ 09:30');
+  });
+
+  it('converts exact wall-clock date/time in Asia/Kolkata to UTC ISO accurately', () => {
+    // 24/10/2026 11:30 AM IST == 2026-10-24T06:00:00.000Z
+    expect(localWallClockToUtcIso('2026-10-24', '11:30', 'Asia/Kolkata')).toBe(
+      '2026-10-24T06:00:00.000Z'
+    );
   });
 
   it('returns a valid greeting for Asia/Kolkata timezone', () => {
@@ -24,8 +35,8 @@ describe('TechPulse Frontend Utilities & Navigation', () => {
     expect(['Good morning', 'Good afternoon', 'Good evening']).toContain(greeting);
   });
 
-  it('includes all sidebar navigation items including General News, Notes & Sources', () => {
-    expect(SIDEBAR_NAV_ITEMS).toHaveLength(19);
+  it('includes all sidebar navigation items including General News, Notes, Important Links & Sources', () => {
+    expect(SIDEBAR_NAV_ITEMS).toHaveLength(20);
     const labels = SIDEBAR_NAV_ITEMS.map((item) => item.label);
     expect(labels).toEqual([
       'Overview',
@@ -43,6 +54,7 @@ describe('TechPulse Frontend Utilities & Navigation', () => {
       'My Tasks',
       'Reminders',
       'Notes',
+      'Important Links',
       'Saved Articles',
       'Sources',
       'Notifications',

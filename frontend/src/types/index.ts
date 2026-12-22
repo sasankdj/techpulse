@@ -176,6 +176,26 @@ export interface NoteStats {
   archived: number;
 }
 
+export interface SavedLink {
+  id: string;
+  user_id?: string;
+  title: string;
+  url: string;
+  description?: string | null;
+  group_name: string;
+  favicon_url?: string | null;
+  is_pinned: boolean;
+  click_count: number;
+  created_at: string;
+  updated_at?: string;
+}
+
+export interface LinksStats {
+  total: number;
+  groups: number;
+  pinned: number;
+}
+
 export interface NotificationPreferences {
   browser_enabled: boolean;
   telegram_enabled: boolean;
@@ -243,6 +263,11 @@ export interface DashboardStatsResponse {
   };
   notes?: {
     count: number;
+    recent?: Array<Pick<Note, 'id' | 'title' | 'content' | 'color' | 'is_pinned' | 'updated_at'>>;
+  };
+  links?: {
+    count: number;
+    recent?: Array<Pick<SavedLink, 'id' | 'title' | 'url' | 'group_name' | 'favicon_url' | 'is_pinned'>>;
   };
   notifications: {
     browserEnabled: boolean;

@@ -87,7 +87,69 @@ export function formatRecurrenceLabel(rule?: string | null): string {
     return `Every ${n} ${unit}`;
   }
 
+  const daysAtTimeMatch = /^custom:(\d+):days@([01]\d|2[0-3]):([0-5]\d)$/i.exec(rule);
+  if (daysAtTimeMatch) {
+    const n = Number(daysAtTimeMatch[1]);
+    return `Every ${n} ${n === 1 ? 'day' : 'days'} @ ${daysAtTimeMatch[2]}:${daysAtTimeMatch[3]}`;
+  }
+
+  if (rule.startsWith('custom:dates:')) {
+    const tokens = rule.replace('custom:dates:', '').split(',').filter(Boolean);
+    if (tokens.length === 0) return 'Custom dates';
+    const preview = tokens.slice(0, 2).map((t) => {
+      const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(t);
+      return m ? `${m[3]}/${m[2]}/${m[1]} ${m[4]}:${m[5]}` : t;
+    });
+    return tokens.length > 2 ? `${preview.join(', ')} +${tokens.length - 2} more` : preview.join(', ');
+  }
+
   return rule;
+}
+
+/**
+ * Converts a calendar date ("YYYY-MM-DD") and time ("HH:MM") interpreted in `timeZone`
+ * into an exact UTC ISO string so scheduling e.g. 24/10/2026 11:30 AM IST works reliably
+ * regardless of the browser's system timezone.
+ */
+export function localWallClockToUtcIso(dateStr: string, timeStr: string, timeZone = 'Asia/Kolkata'): string {
+  const dm = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr.trim());
+  const tm = /^(\d{2}):(\d{2})$/.exec(timeStr.trim());
+  if (!dm || !tm) {
+    return new Date(`${dateStr}T${timeStr}:00`).toISOString();
+  }
+
+  const year = Number(dm[1]);
+  const month = Number(dm[2]);
+  const day = Number(dm[3]);
+  const hour = Number(tm[1]);
+  const minute = Number(tm[2]);
+
+  try {
+    let guess = Date.UTC(year, month - 1, day, hour, minute, 0, 0);
+    const fmt = new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    });
+    for (let i = 0; i < 2; i += 1) {
+      const parts: Record<string, number> = {};
+      for (const p of fmt.formatToParts(new Date(guess))) {
+        if (p.type !== 'literal') parts[p.type] = Number(p.value);
+      }
+      const localAsUtc = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, 0, 0);
+      const desiredAsUtc = Date.UTC(year, month - 1, day, hour, minute, 0, 0);
+      const diff = desiredAsUtc - localAsUtc;
+      if (diff === 0) break;
+      guess += diff;
+    }
+    return new Date(guess).toISOString();
+  } catch {
+    return new Date(`${dateStr}T${timeStr}:00`).toISOString();
+  }
 }
 
 export const COMMON_TIMEZONES = [

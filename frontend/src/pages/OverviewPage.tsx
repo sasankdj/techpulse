@@ -9,7 +9,9 @@ import {
   CheckCircle2,
   Circle,
   Clock,
+  ExternalLink,
   Flame,
+  Link2,
   Newspaper,
   Plus,
   Radio,
@@ -473,6 +475,91 @@ export function OverviewPage() {
                       {formatDateTimeInTz(rem.snoozed_until || rem.remind_at, rem.timezone)} ·{' '}
                       {rem.notification_channel}
                     </p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+
+          {/* Quick Links & Important Notes */}
+          <Card className="p-4">
+            <div className="flex items-center justify-between mb-3">
+              <h2 className="text-sm font-semibold flex items-center gap-1.5">
+                <Link2 className="h-4 w-4 text-indigo-500" />
+                Important Links
+              </h2>
+              <Link
+                to="/links"
+                className="text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline"
+              >
+                Manage ({data?.links?.count ?? 0})
+              </Link>
+            </div>
+            {(data?.links?.recent || []).length === 0 ? (
+              <div className="py-4 text-center">
+                <p className="text-xs text-zinc-500">No saved links yet.</p>
+                <Button variant="ghost" size="sm" onClick={() => navigate('/links')} className="mt-1">
+                  <Plus className="h-3.5 w-3.5" /> Add link
+                </Button>
+              </div>
+            ) : (
+              <div className="space-y-1.5">
+                {(data?.links?.recent || []).slice(0, 5).map((lnk) => (
+                  <a
+                    key={lnk.id}
+                    href={lnk.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center justify-between gap-2 rounded-lg border border-zinc-100 dark:border-[#1c1c23] bg-zinc-50/60 dark:bg-[#141419] px-2.5 py-2 hover:border-indigo-500/40 transition-colors"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="text-xs font-medium text-zinc-900 dark:text-zinc-100 truncate">
+                        {lnk.title}
+                      </span>
+                      <Badge variant="neutral">{lnk.group_name}</Badge>
+                    </div>
+                    <ExternalLink className="h-3.5 w-3.5 text-zinc-400 shrink-0" />
+                  </a>
+                ))}
+              </div>
+            )}
+          </Card>
+
+          <Card className="p-4">
+            <div className="flex items-center justify-between mb-3">
+              <h2 className="text-sm font-semibold flex items-center gap-1.5">
+                <StickyNote className="h-4 w-4 text-emerald-500" />
+                Important Notes
+              </h2>
+              <Link
+                to="/notes"
+                className="text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline"
+              >
+                Open ({data?.notes?.count ?? 0})
+              </Link>
+            </div>
+            {(data?.notes?.recent || []).length === 0 ? (
+              <div className="py-4 text-center">
+                <p className="text-xs text-zinc-500">No notes saved yet.</p>
+                <Button variant="ghost" size="sm" onClick={() => navigate('/notes')} className="mt-1">
+                  <Plus className="h-3.5 w-3.5" /> Write note
+                </Button>
+              </div>
+            ) : (
+              <ul className="space-y-2">
+                {(data?.notes?.recent || []).slice(0, 3).map((note) => (
+                  <li key={note.id}>
+                    <Link
+                      to="/notes"
+                      className="block rounded-lg border border-zinc-100 dark:border-[#1c1c23] bg-zinc-50/60 dark:bg-[#141419] p-2.5 hover:border-indigo-500/40 transition-colors"
+                    >
+                      <p className="text-xs font-medium text-zinc-900 dark:text-zinc-100 truncate">
+                        {note.title}
+                      </p>
+                      {note.content && (
+                        <p className="text-[11px] text-zinc-500 line-clamp-1 mt-0.5">{note.content}</p>
+                      )}
+                    </Link>
                   </li>
                 ))}
               </ul>

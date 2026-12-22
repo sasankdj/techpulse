@@ -15,7 +15,7 @@ const createReminderSchema = z.object({
   timezone: z.string().max(64).default('Asia/Kolkata'),
   recurrence_rule: z
     .string()
-    .max(120)
+    .max(500)
     .default('once')
     .refine(isValidRecurrenceRule, 'Invalid recurrence rule format'),
   notification_channel: z.enum(['both', 'browser', 'telegram']).default('both'),

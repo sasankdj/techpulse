@@ -11,6 +11,7 @@ import taskRoutes from './routes/tasks.js';
 import reminderRoutes from './routes/reminders.js';
 import noteRoutes from './routes/notes.js';
 import linkRoutes from './routes/links.js';
+import automationRoutes from './routes/automations.js';
 import notificationRoutes from './routes/notifications.js';
 import telegramRoutes from './routes/telegram.js';
 import settingsRoutes from './routes/settings.js';
@@ -98,6 +99,7 @@ export function createApp() {
   app.use('/api/reminders', reminderRoutes);
   app.use('/api/notes', noteRoutes);
   app.use('/api/links', linkRoutes);
+  app.use('/api/automations', automationRoutes);
   app.use('/api/notifications', notificationRoutes);
   app.use('/api/telegram', telegramRoutes);
   app.use('/api/settings', settingsRoutes);

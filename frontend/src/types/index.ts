@@ -196,6 +196,107 @@ export interface LinksStats {
   pinned: number;
 }
 
+export type AutomationScheduleType =
+  | 'manual'
+  | 'every_minutes'
+  | 'every_hours'
+  | 'daily'
+  | 'weekly'
+  | 'monthly'
+  | 'cron';
+
+export type AutomationExecutionStatus = 'PENDING' | 'RUNNING' | 'SUCCESS' | 'FAILED' | 'CANCELLED';
+
+export interface AutomationScheduleConfig {
+  interval?: number;
+  minute?: number;
+  time?: string;
+  days?: number[];
+  dayOfMonth?: number;
+  expression?: string;
+}
+
+export interface Automation {
+  id: string;
+  user_id?: string;
+  name: string;
+  description?: string | null;
+  script_code: string;
+  current_version: number;
+  params: Record<string, unknown>;
+  schedule_type: AutomationScheduleType;
+  schedule_config: AutomationScheduleConfig;
+  cron_expression?: string | null;
+  schedule_label?: string;
+  timezone: string;
+  is_active: boolean;
+  notify_on_success: boolean;
+  notify_on_failure: boolean;
+  timeout_ms: number;
+  max_retries: number;
+  screenshot_mode: 'on_failure' | 'always' | 'never';
+  allow_concurrent: boolean;
+  last_run_at?: string | null;
+  next_run_at?: string | null;
+  next_runs?: string[];
+  last_status?: AutomationExecutionStatus | null;
+  last_result?: Record<string, unknown> | null;
+  created_at: string;
+  updated_at?: string;
+}
+
+export interface AutomationVersion {
+  id: string;
+  automation_id: string;
+  version_number: number;
+  script_code: string;
+  change_note?: string | null;
+  created_at: string;
+}
+
+export interface AutomationLogEntry {
+  ts: string;
+  level: 'info' | 'warn' | 'error' | 'browser';
+  message: string;
+}
+
+export interface AutomationExecution {
+  id: string;
+  automation_id: string;
+  trigger_type: 'manual' | 'scheduled' | 'retry';
+  status: AutomationExecutionStatus;
+  script_version: number;
+  started_at?: string | null;
+  ended_at?: string | null;
+  duration_ms?: number | null;
+  result?: Record<string, unknown> | null;
+  console_logs?: AutomationLogEntry[];
+  error_message?: string | null;
+  error_stack?: string | null;
+  screenshot_data?: string | null;
+  created_at: string;
+  automations?: { id?: string; name: string; timezone?: string; current_version?: number } | null;
+}
+
+export interface AutomationStats {
+  total: number;
+  active: number;
+  paused: number;
+  recentRuns: number;
+  successRate: number;
+}
+
+export interface AutomationSystemStatus {
+  engine?: string;
+  ready?: boolean;
+  connected: boolean;
+  chromiumInstalled?: boolean;
+  scheduledCount?: number;
+  counts?: Record<string, number>;
+  error?: string;
+  template: string;
+}
+
 export interface NotificationPreferences {
   browser_enabled: boolean;
   telegram_enabled: boolean;

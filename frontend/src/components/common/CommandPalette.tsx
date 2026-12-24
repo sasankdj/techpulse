@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   BellRing,
+  Bot,
   CheckSquare,
   Globe,
   Link2,
@@ -81,6 +82,13 @@ export function CommandPalette({
         group: 'Quick Actions',
         icon: BellRing,
         action: () => navigate('/reminders'),
+      },
+      {
+        id: 'qa-automations',
+        label: 'Browser Automations (Playwright Scripts)',
+        group: 'Quick Actions',
+        icon: Bot,
+        action: () => navigate('/automations'),
       },
       {
         id: 'qa-theme',

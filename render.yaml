@@ -3,7 +3,7 @@ services:
     name: techpulse-api
     runtime: node
     rootDir: backend
-    buildCommand: npm ci
+    buildCommand: npm ci && PLAYWRIGHT_BROWSERS_PATH=.playwright npx playwright install chromium
     startCommand: npm start
     healthCheckPath: /api/health
     envVars:
@@ -12,7 +12,15 @@ services:
       - key: TZ
         value: Asia/Kolkata
       - key: ENABLE_SCHEDULER
-        value: "false"
+        value: "true"
+      - key: PLAYWRIGHT_BROWSERS_PATH
+        value: .playwright
+      - key: PLAYWRIGHT_HEADLESS
+        value: "true"
+      - key: AUTOMATION_CONCURRENCY
+        value: "1"
+      - key: AUTOMATION_DEFAULT_TIMEOUT_MS
+        value: "60000"
       - key: FRONTEND_URL
         sync: false
       - key: SUPABASE_URL
@@ -31,33 +39,3 @@ services:
         sync: false
       - key: CRON_SECRET
         generateValue: true
-
-  - type: worker
-    name: techpulse-scheduler-worker
-    runtime: node
-    rootDir: backend
-    buildCommand: npm ci
-    startCommand: npm run worker
-    envVars:
-      - key: NODE_ENV
-        value: production
-      - key: TZ
-        value: Asia/Kolkata
-      - key: ENABLE_SCHEDULER
-        value: "true"
-      - key: INGEST_ON_BOOT
-        value: "true"
-      - key: SUPABASE_URL
-        sync: false
-      - key: SUPABASE_SERVICE_ROLE_KEY
-        sync: false
-      - key: CREDENTIALS_ENCRYPTION_KEY
-        sync: false
-      - key: VAPID_PUBLIC_KEY
-        sync: false
-      - key: VAPID_PRIVATE_KEY
-        sync: false
-      - key: VAPID_SUBJECT
-        value: mailto:admin@techpulse.app
-      - key: TELEGRAM_BOT_TOKEN
-        sync: false

@@ -35,8 +35,8 @@ describe('TechPulse Frontend Utilities & Navigation', () => {
     expect(['Good morning', 'Good afternoon', 'Good evening']).toContain(greeting);
   });
 
-  it('includes all sidebar navigation items including General News, Notes, Important Links & Sources', () => {
-    expect(SIDEBAR_NAV_ITEMS).toHaveLength(20);
+  it('includes all sidebar navigation items including General News, Browser Automations, Notes, Important Links & Sources', () => {
+    expect(SIDEBAR_NAV_ITEMS).toHaveLength(21);
     const labels = SIDEBAR_NAV_ITEMS.map((item) => item.label);
     expect(labels).toEqual([
       'Overview',
@@ -53,6 +53,7 @@ describe('TechPulse Frontend Utilities & Navigation', () => {
       'Gaming',
       'My Tasks',
       'Reminders',
+      'Browser Automations',
       'Notes',
       'Important Links',
       'Saved Articles',

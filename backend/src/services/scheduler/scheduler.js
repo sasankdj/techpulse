@@ -6,6 +6,10 @@ import {
   runDueRemindersJob,
   runTaskDeadlineAlertsJob,
 } from './jobs.js';
+import {
+  reconcileAutomationsOnBoot,
+  runAutomationSchedulerTick,
+} from '../automations/dbScheduler.js';
 
 const activeLocks = new Set();
 const scheduledTasks = [];
@@ -42,13 +46,19 @@ export function startScheduler() {
   const options = { timezone: env.tz || 'Asia/Kolkata' };
   const ingestInterval = env.ingestIntervalMinutes || 15;
 
-  // Every minute: check due reminders & custom task alerts (supports every-minute, hourly, custom-time & custom-week schedules)
+  // Reconcile persisted automation schedules & orphaned runs on boot (Supabase-backed, no Redis needed)
+  reconcileAutomationsOnBoot().catch((err) => {
+    console.warn('[Scheduler:automations_boot] Skipped:', err?.message);
+  });
+
+  // Every minute: check due reminders, custom task alerts, and recurring Playwright automations
   scheduledTasks.push(
     cron.schedule(
       '* * * * *',
       async () => {
         await runWithLock('reminders', runDueRemindersJob);
         await runWithLock('task_alerts', runTaskDeadlineAlertsJob);
+        await runWithLock('automations', () => runAutomationSchedulerTick());
       },
       options
     )

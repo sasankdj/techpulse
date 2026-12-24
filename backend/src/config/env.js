@@ -47,6 +47,11 @@ export const env = {
 
   ollamaBaseUrl: (process.env.OLLAMA_BASE_URL || '').trim(),
   ollamaModel: (process.env.OLLAMA_MODEL || 'llama3.2').trim(),
+
+  // Browser Automations (Playwright + Supabase persistent scheduler — no Redis/Docker required)
+  automationConcurrency: Math.max(1, Math.min(3, Number(process.env.AUTOMATION_CONCURRENCY || 1))),
+  automationDefaultTimeoutMs: Math.max(5000, Math.min(300000, Number(process.env.AUTOMATION_DEFAULT_TIMEOUT_MS || 60000))),
+  playwrightHeadless: process.env.PLAYWRIGHT_HEADLESS !== 'false',
 };
 
 export function getCapabilities() {

@@ -3,6 +3,12 @@ import { getSupabaseClient } from './supabase';
 import { PREVIEW_CATEGORIES, PREVIEW_SOURCE_PRESETS, previewStore } from './mockData';
 import type {
   Article,
+  Automation,
+  AutomationExecution,
+  AutomationScheduleConfig,
+  AutomationStats,
+  AutomationSystemStatus,
+  AutomationVersion,
   Category,
   DashboardStatsResponse,
   DiscoveredFeed,
@@ -355,6 +361,135 @@ export const api = {
   async deleteLink(id: string) {
     if (!isSupabaseConfigured) return previewStore.deleteLink(id);
     return requestJson(`/api/links/${id}`, { method: 'DELETE' });
+  },
+
+  async getAutomationStatus(): Promise<AutomationSystemStatus> {
+    if (!isSupabaseConfigured) {
+      return {
+        engine: 'preview',
+        ready: false,
+        connected: false,
+        chromiumInstalled: false,
+        template: `module.exports = async function run({ page, browser, params, previousResult, log }) {\n  await page.goto(params?.url || "https://example.com");\n  const title = await page.title();\n  log("Loaded: " + title);\n  return { success: true, message: "Done", data: { title, previousTitle: previousResult?.data?.title || null } };\n};`,
+      };
+    }
+    return requestJson('/api/automations/status');
+  },
+
+  async getAutomations(): Promise<{ automations: Automation[]; stats: AutomationStats }> {
+    if (!isSupabaseConfigured) return { automations: [], stats: { total: 0, active: 0, paused: 0, recentRuns: 0, successRate: 0 } };
+    return requestJson('/api/automations');
+  },
+
+  async getAutomationDetail(id: string): Promise<{ automation: Automation; versions: AutomationVersion[] }> {
+    return requestJson(`/api/automations/${id}`);
+  },
+
+  async validateAutomation(payload: {
+    script_code?: string;
+    filename?: string;
+    schedule_type?: string;
+    schedule_config?: AutomationScheduleConfig;
+    cron_expression?: string | null;
+    timezone?: string;
+  }): Promise<{
+    script: { valid: boolean; error?: string; warnings?: string[]; byteLength?: number } | null;
+    schedule: { valid: boolean; error?: string; cronExpression?: string | null; description?: string; nextRuns?: string[] } | null;
+  }> {
+    return requestJson('/api/automations/validate', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async createAutomation(payload: Partial<Automation> & { filename?: string; change_note?: string }): Promise<{
+    automation: Automation;
+    warnings?: string[];
+  }> {
+    return requestJson('/api/automations', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async updateAutomation(
+    id: string,
+    payload: Partial<Automation> & { filename?: string; change_note?: string }
+  ): Promise<{ automation: Automation; warnings?: string[] }> {
+    return requestJson(`/api/automations/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async toggleAutomation(id: string, is_active: boolean): Promise<{ automation: Automation }> {
+    return requestJson(`/api/automations/${id}/toggle`, {
+      method: 'POST',
+      body: JSON.stringify({ is_active }),
+    });
+  },
+
+  async runAutomationNow(id: string): Promise<{ execution: AutomationExecution; message: string }> {
+    return requestJson(`/api/automations/${id}/run`, { method: 'POST' });
+  },
+
+  async restoreAutomationVersion(id: string, version_number: number) {
+    return requestJson(`/api/automations/${id}/restore-version`, {
+      method: 'POST',
+      body: JSON.stringify({ version_number }),
+    });
+  },
+
+  async deleteAutomation(id: string) {
+    return requestJson(`/api/automations/${id}`, { method: 'DELETE' });
+  },
+
+  async getAllExecutions(
+    params: { limit?: number; status?: string; automationId?: string; q?: string } = {}
+  ): Promise<{ executions: AutomationExecution[] }> {
+    if (!isSupabaseConfigured) return { executions: [] };
+    const search = new URLSearchParams();
+    search.set('limit', String(params.limit || 60));
+    if (params.status && params.status !== 'all') search.set('status', params.status);
+    if (params.automationId && params.automationId !== 'all') search.set('automationId', params.automationId);
+    if (params.q?.trim()) search.set('q', params.q.trim());
+    return requestJson(`/api/automations/executions/all?${search.toString()}`);
+  },
+
+  async exportAutomationResults(id: string, format: 'json' | 'csv' = 'json') {
+    const token = await getAccessToken();
+    const res = await fetch(
+      `${frontendEnv.apiBaseUrl}/api/automations/${id}/results/export?format=${format}`,
+      {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      }
+    );
+    if (!res.ok) {
+      throw new ApiError('Failed to export results', res.status, 'EXPORT_ERROR');
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `automation-results.${format}`;
+    a.click();
+    URL.revokeObjectURL(url);
+  },
+
+  async getAutomationExecutions(id: string): Promise<{ executions: AutomationExecution[] }> {
+    return requestJson(`/api/automations/${id}/executions`);
+  },
+
+  async getExecutionDetail(executionId: string): Promise<{ execution: AutomationExecution }> {
+    return requestJson(`/api/automations/executions/${executionId}`);
+  },
+
+  async cancelExecution(executionId: string): Promise<{ execution: AutomationExecution }> {
+    return requestJson(`/api/automations/executions/${executionId}/cancel`, { method: 'POST' });
+  },
+
+  async getAccessTokenForSse(): Promise<string | null> {
+    return getAccessToken();
   },
 
   async getSettings(): Promise<{ profile: UserProfile; notificationPreferences: NotificationPreferences }> {

@@ -10,6 +10,7 @@ import { NewsPage } from './pages/NewsPage';
 import { SourcesPage } from './pages/SourcesPage';
 import { TasksPage } from './pages/TasksPage';
 import { RemindersPage } from './pages/RemindersPage';
+import { AutomationsPage } from './pages/AutomationsPage';
 import { NotesPage } from './pages/NotesPage';
 import { LinksPage } from './pages/LinksPage';
 import { NotificationsPage } from './pages/NotificationsPage';
@@ -99,6 +100,14 @@ export default function App() {
                   element={
                     <ProtectedRoute>
                       <RemindersPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/automations"
+                  element={
+                    <ProtectedRoute>
+                      <AutomationsPage />
                     </ProtectedRoute>
                   }
                 />

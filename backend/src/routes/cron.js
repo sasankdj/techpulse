@@ -6,6 +6,7 @@ import {
   runDueRemindersJob,
   runTaskDeadlineAlertsJob,
 } from '../services/scheduler/jobs.js';
+import { runAutomationSchedulerTick } from '../services/automations/dbScheduler.js';
 
 const router = Router();
 
@@ -41,6 +42,9 @@ router.post('/run', async (req, res, next) => {
     }
     if (job === 'task_deadlines' || job === 'all') {
       results.taskDeadlines = await runTaskDeadlineAlertsJob();
+    }
+    if (job === 'automations' || job === 'all') {
+      results.automations = await runAutomationSchedulerTick();
     }
 
     res.json({ ok: true, job, results });

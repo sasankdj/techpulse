@@ -10,7 +10,9 @@ import {
   Copy,
   Download,
   Edit3,
+  ExternalLink,
   FileUp,
+  Globe,
   History,
   Image as ImageIcon,
   Layers,
@@ -30,7 +32,7 @@ import {
 import { api } from '../lib/api';
 import { frontendEnv, isSupabaseConfigured } from '../lib/env';
 import { useToast } from '../context/ToastContext';
-import { COMMON_TIMEZONES, formatDateTimeInTz, formatRelativeTime } from '../lib/utils';
+import { COMMON_TIMEZONES, formatDateTimeInTz, formatRelativeTime, getExecutionWebsitePreview, getSafeHttpUrl } from '../lib/utils';
 import {
   Badge,
   Button,
@@ -55,18 +57,23 @@ const STARTER_SCRIPT = `module.exports = async function run({ page, browser, par
   await page.goto(targetUrl, { waitUntil: "domcontentloaded" });
 
   const title = await page.title();
+  const currentUrl = page.url();
+  const website = new URL(currentUrl).hostname.replace(/^www\\./i, "");
   const prevTitle = previousResult?.data?.title || null;
   const changed = prevTitle ? prevTitle !== title : false;
-  log(\`Title: \${title} (changed: \${changed})\`);
+  log(\`Title: \${title} | URL: \${currentUrl} (changed: \${changed})\`);
 
   return {
     success: true,
-    message: changed ? \`Changed to: \${title}\` : \`Checked: \${title}\`,
+    message: changed ? \`Changed to: \${title}\` : \`Opened \${title || website} successfully!\`,
     data: {
+      website,
       title,
+      currentUrl,
+      openUrl: currentUrl,
+      pageLoaded: true,
       previousTitle: prevTitle,
       changed,
-      url: targetUrl,
       checkedAt: new Date().toISOString()
     }
   };
@@ -488,6 +495,33 @@ export function AutomationsPage() {
     }
   };
 
+  const handleOpenInNewTab = (rawUrl: unknown) => {
+    const safeUrl = getSafeHttpUrl(rawUrl);
+    if (!safeUrl) {
+      toast({
+        title: 'Unsafe or invalid URL blocked',
+        description: 'Only valid HTTP and HTTPS URLs can be opened.',
+        variant: 'error',
+      });
+      return;
+    }
+    window.open(safeUrl, '_blank', 'noopener,noreferrer');
+  };
+
+  const handleCopyUrl = async (rawUrl: unknown) => {
+    const safeUrl = getSafeHttpUrl(rawUrl);
+    if (!safeUrl) {
+      toast({ title: 'Invalid URL', variant: 'error' });
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(safeUrl);
+      toast({ title: 'URL copied to clipboard', description: safeUrl, variant: 'success' });
+    } catch {
+      toast({ title: 'Could not copy URL', variant: 'error' });
+    }
+  };
+
   const automations = data?.automations || [];
   const stats = data?.stats || { total: 0, active: 0, paused: 0, recentRuns: 0, successRate: 0 };
   const executions = execsData?.executions || [];
@@ -816,6 +850,19 @@ export function AutomationsPage() {
                           (typeof exec.result?.message === 'string' ? exec.result.message : '—')}
                       </td>
                       <td className="py-2.5 px-4 text-right whitespace-nowrap space-x-1">
+                        {(() => {
+                          const rowPreview = getExecutionWebsitePreview(exec);
+                          return rowPreview ? (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              title={`Open ${rowPreview.openUrl} in a new tab`}
+                              onClick={() => handleOpenInNewTab(rowPreview.openUrl)}
+                            >
+                              <ExternalLink className="h-3 w-3" /> Open
+                            </Button>
+                          ) : null;
+                        })()}
                         {['PENDING', 'RUNNING'].includes(exec.status) && (
                           <Button
                             variant="danger"
@@ -1307,6 +1354,71 @@ export function AutomationsPage() {
                 )}
               </div>
             )}
+
+            {/* Website Preview (rendered strictly when execution result has a valid HTTP/HTTPS openUrl) */}
+            {(() => {
+              const preview = getExecutionWebsitePreview(execDetailData.execution);
+              if (!preview) return null;
+              return (
+                <div className="rounded-xl border border-indigo-500/30 bg-zinc-50 dark:bg-[#13131a] p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Globe className="h-4 w-4 text-indigo-500 shrink-0" />
+                      <h3 className="text-xs font-semibold tracking-wide uppercase text-zinc-700 dark:text-zinc-200">
+                        Website Preview
+                      </h3>
+                    </div>
+                    {preview.pageLoaded && (
+                      <Badge variant="emerald">
+                        <CheckCircle2 className="h-3 w-3" /> Page Loaded
+                      </Badge>
+                    )}
+                  </div>
+
+                  <dl className="grid grid-cols-1 sm:grid-cols-[90px_1fr] gap-x-3 gap-y-1.5 text-xs">
+                    <dt className="text-zinc-500 dark:text-zinc-400">Website</dt>
+                    <dd className="font-medium text-zinc-900 dark:text-zinc-100 break-words">
+                      {preview.website}
+                    </dd>
+
+                    {preview.title && (
+                      <>
+                        <dt className="text-zinc-500 dark:text-zinc-400">Title</dt>
+                        <dd className="text-zinc-800 dark:text-zinc-200 break-words">
+                          {preview.title}
+                        </dd>
+                      </>
+                    )}
+
+                    <dt className="text-zinc-500 dark:text-zinc-400">URL</dt>
+                    <dd className="font-mono text-[11px] text-indigo-600 dark:text-indigo-400 break-all">
+                      {preview.currentUrl}
+                    </dd>
+                  </dl>
+
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <Button
+                      type="button"
+                      variant="primary"
+                      size="sm"
+                      onClick={() => handleOpenInNewTab(preview.openUrl)}
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" />
+                      Open in New Tab
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => handleCopyUrl(preview.openUrl)}
+                    >
+                      <Copy className="h-3.5 w-3.5" />
+                      Copy URL
+                    </Button>
+                  </div>
+                </div>
+              );
+            })()}
 
             {execDetailData.execution.result && (
               <div>

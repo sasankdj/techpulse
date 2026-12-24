@@ -1,5 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { formatRecurrenceLabel, getGreetingForTimezone, localWallClockToUtcIso } from './utils';
+import {
+  formatRecurrenceLabel,
+  getExecutionWebsitePreview,
+  getGreetingForTimezone,
+  getSafeHttpUrl,
+  localWallClockToUtcIso,
+} from './utils';
 import { SIDEBAR_NAV_ITEMS } from '../components/layout/navigation';
 
 describe('TechPulse Frontend Utilities & Navigation', () => {
@@ -61,5 +67,52 @@ describe('TechPulse Frontend Utilities & Navigation', () => {
       'Notifications',
       'Settings',
     ]);
+  });
+
+  it('validates automation Website Preview URLs safely and handles legacy results without openUrl', () => {
+    expect(getSafeHttpUrl('https://www.youtube.com/')).toBe('https://www.youtube.com/');
+    expect(getSafeHttpUrl('http://example.com/path')).toBe('http://example.com/path');
+    expect(getSafeHttpUrl('javascript:alert(1)')).toBeNull();
+    expect(getSafeHttpUrl('data:text/html,<h1>x</h1>')).toBeNull();
+    expect(getSafeHttpUrl('file:///C:/Windows/win.ini')).toBeNull();
+    expect(getSafeHttpUrl('https://user:pass@example.com/')).toBeNull();
+    expect(getSafeHttpUrl('not-a-url')).toBeNull();
+
+    // Valid execution preview (YouTube)
+    expect(
+      getExecutionWebsitePreview({
+        result: {
+          success: true,
+          message: 'YouTube opened successfully!',
+          data: {
+            website: 'YouTube',
+            title: 'YouTube',
+            currentUrl: 'https://www.youtube.com/',
+            openUrl: 'https://www.youtube.com/',
+            pageLoaded: true,
+          },
+        },
+      })
+    ).toEqual({
+      website: 'YouTube',
+      title: 'YouTube',
+      currentUrl: 'https://www.youtube.com/',
+      openUrl: 'https://www.youtube.com/',
+      pageLoaded: true,
+    });
+
+    // Legacy result without openUrl returns null cleanly
+    expect(
+      getExecutionWebsitePreview({
+        result: { success: true, message: 'Checked', data: { count: 5 } },
+      })
+    ).toBeNull();
+
+    // Malicious openUrl rejected
+    expect(
+      getExecutionWebsitePreview({
+        website_preview: { openUrl: 'javascript:alert(1)', website: 'Bad' },
+      })
+    ).toBeNull();
   });
 });

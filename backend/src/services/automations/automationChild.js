@@ -11,6 +11,7 @@
 import vm from 'node:vm';
 import { chromium } from 'playwright';
 import { attachNetworkGuard } from './networkGuard.js';
+import { normalizeExecutionResult } from './resultNormalizer.js';
 
 const MAX_LOGS = 200;
 const MAX_LOG_LENGTH = 1000;
@@ -182,6 +183,28 @@ async function executeJob(payload) {
       log: (msg) => pushLog(msg, 'info'),
     });
 
+    // Safely capture the final Playwright page URL & title before closing the browser
+    // (never exposes cookies, auth tokens, or session storage)
+    let finalPageUrl = null;
+    let finalPageTitle = null;
+    if (page && !page.isClosed()) {
+      try {
+        finalPageUrl = page.url();
+      } catch {
+        // ignore URL read failure
+      }
+      try {
+        finalPageTitle = await page.title();
+      } catch {
+        // ignore title read failure
+      }
+    }
+
+    const normalizedResult = normalizeExecutionResult(userResult, {
+      pageUrl: finalPageUrl,
+      pageTitle: finalPageTitle,
+    });
+
     if (screenshotMode === 'always' && page && !page.isClosed()) {
       try {
         const buf = await page.screenshot({ type: 'jpeg', quality: 55, fullPage: false, timeout: 8000 });
@@ -201,7 +224,7 @@ async function executeJob(payload) {
       outcome: {
         status: 'SUCCESS',
         durationMs,
-        result: clampResult(userResult),
+        result: clampResult(normalizedResult),
         consoleLogs,
         errorMessage: null,
         errorStack: null,

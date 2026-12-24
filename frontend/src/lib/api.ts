@@ -374,7 +374,7 @@ export const api = {
         ready: false,
         connected: false,
         chromiumInstalled: false,
-        template: `module.exports = async function run({ page, browser, params, previousResult, log }) {\n  await page.goto(params?.url || "https://example.com");\n  const title = await page.title();\n  log("Loaded: " + title);\n  return { success: true, message: "Done", data: { title, previousTitle: previousResult?.data?.title || null } };\n};`,
+        template: `module.exports = async function run({ page, browser, params, previousResult, log }) {\n  await page.goto(params?.url || "https://example.com");\n  const title = await page.title();\n  const currentUrl = page.url();\n  const website = new URL(currentUrl).hostname.replace(/^www\\./i, "");\n  log("Loaded: " + title);\n  return { success: true, message: "Done", data: { website, title, currentUrl, openUrl: currentUrl, pageLoaded: true, previousTitle: previousResult?.data?.title || null } };\n};`,
       };
     }
     return requestJson('/api/automations/status');

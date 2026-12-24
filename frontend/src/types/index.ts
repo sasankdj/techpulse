@@ -260,6 +260,14 @@ export interface AutomationLogEntry {
   message: string;
 }
 
+export interface AutomationWebsitePreview {
+  website: string;
+  title?: string | null;
+  currentUrl: string;
+  openUrl: string;
+  pageLoaded: boolean;
+}
+
 export interface AutomationExecution {
   id: string;
   automation_id: string;
@@ -270,6 +278,7 @@ export interface AutomationExecution {
   ended_at?: string | null;
   duration_ms?: number | null;
   result?: Record<string, unknown> | null;
+  website_preview?: AutomationWebsitePreview | null;
   console_logs?: AutomationLogEntry[];
   error_message?: string | null;
   error_stack?: string | null;

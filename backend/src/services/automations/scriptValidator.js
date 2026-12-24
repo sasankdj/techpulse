@@ -16,14 +16,19 @@ export const DEFAULT_AUTOMATION_TEMPLATE = `module.exports = async function run(
   await page.goto(targetUrl, { waitUntil: "domcontentloaded" });
 
   const title = await page.title();
-  log(\`Page loaded with title: \${title}\`);
+  const currentUrl = page.url();
+  const hostname = new URL(currentUrl).hostname.replace(/^www\\./i, "");
+  log(\`Page loaded with title: \${title} (\${currentUrl})\`);
 
   return {
     success: true,
-    message: "Automation completed successfully",
+    message: \`Opened \${title || hostname} successfully!\`,
     data: {
-      url: targetUrl,
+      website: hostname,
       title,
+      currentUrl,
+      openUrl: currentUrl,
+      pageLoaded: true,
       checkedAt: new Date().toISOString()
     }
   };

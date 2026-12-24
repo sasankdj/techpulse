@@ -50,7 +50,11 @@ export const env = {
 
   // Optional Free-Tier Gemini AI (strictly capped & cached — never auto-called during RSS ingestion)
   geminiApiKey: (process.env.GEMINI_API_KEY || '').trim(),
-  geminiModel: (process.env.GEMINI_MODEL || 'gemini-flash-lite-latest').trim(),
+  geminiModel: (process.env.GEMINI_MODEL || 'gemini-flash-lite-latest')
+    .trim()
+    .toLowerCase()
+    .replace(/^models\//, '')
+    .replace(/\s+/g, '-'),
   geminiDailyLimit: Math.max(1, Math.min(200, Number(process.env.GEMINI_DAILY_LIMIT || 25))),
   geminiPerUserDailyLimit: Math.max(1, Math.min(100, Number(process.env.GEMINI_PER_USER_DAILY_LIMIT || 10))),
   geminiRpmLimit: Math.max(1, Math.min(15, Number(process.env.GEMINI_RPM_LIMIT || 4))),

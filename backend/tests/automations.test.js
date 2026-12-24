@@ -17,6 +17,12 @@ import {
   isUrlAllowedForBrowser,
 } from '../src/services/automations/networkGuard.js';
 import { sendAutomationNotification } from '../src/services/automations/notifier.js';
+import {
+  sanitizeHttpUrl,
+  normalizeExecutionResult,
+  extractWebsitePreview,
+} from '../src/services/automations/resultNormalizer.js';
+import { setSupabaseClientForTests } from '../src/config/supabase.js';
 
 describe('Playwright Browser Automation System', () => {
   const app = createApp();
@@ -141,5 +147,142 @@ describe('Playwright Browser Automation System', () => {
     expect(execsRes.status).toBe(401);
     expect(runRes.status).toBe(401);
     expect(exportRes.status).toBe(401);
+  });
+
+  it('normalizes valid HTTP/HTTPS automation URLs (YouTube, Google, AWS Console) and strips secrets', () => {
+    const ytResult = normalizeExecutionResult(
+      {
+        success: true,
+        message: 'YouTube opened successfully!',
+        data: {
+          website: 'YouTube',
+          title: 'YouTube',
+          currentUrl: 'https://www.youtube.com/',
+          openUrl: 'https://www.youtube.com/',
+          pageLoaded: true,
+          cookies: [{ name: 'SID', value: 'secret-cookie' }],
+          authToken: 'secret-token',
+          password: 'secret-password',
+        },
+      },
+      { pageUrl: 'https://www.youtube.com/', pageTitle: 'YouTube' }
+    );
+
+    expect(ytResult.data.website).toBe('YouTube');
+    expect(ytResult.data.title).toBe('YouTube');
+    expect(ytResult.data.openUrl).toBe('https://www.youtube.com/');
+    expect(ytResult.data.pageLoaded).toBe(true);
+    expect(ytResult.data).not.toHaveProperty('cookies');
+    expect(ytResult.data).not.toHaveProperty('authToken');
+    expect(ytResult.data).not.toHaveProperty('password');
+
+    // Automatically extracts final Playwright page URL when script omits openUrl
+    const awsResult = normalizeExecutionResult(
+      { success: true, message: 'Console checked', data: { region: 'ap-south-1' } },
+      { pageUrl: 'https://console.aws.amazon.com/ec2/home', pageTitle: 'EC2 Console' }
+    );
+    expect(awsResult.data.openUrl).toBe('https://console.aws.amazon.com/ec2/home');
+    expect(awsResult.data.website).toBe('console.aws.amazon.com');
+    expect(awsResult.data.title).toBe('EC2 Console');
+    expect(awsResult.data.region).toBe('ap-south-1');
+
+    // Backward compatibility when no openUrl and no pageUrl exist
+    const legacy = normalizeExecutionResult({ success: true, message: 'Pure computation', data: { count: 42 } });
+    expect(legacy.data.count).toBe(42);
+    expect(legacy.data.openUrl).toBeUndefined();
+    expect(extractWebsitePreview(legacy)).toBeNull();
+  });
+
+  it('rejects unsafe, malformed, and credential-bearing URLs', () => {
+    expect(sanitizeHttpUrl('javascript:alert(1)')).toBeNull();
+    expect(sanitizeHttpUrl('data:text/html,<script>alert(1)</script>')).toBeNull();
+    expect(sanitizeHttpUrl('file:///etc/passwd')).toBeNull();
+    expect(sanitizeHttpUrl('vbscript:msgbox(1)')).toBeNull();
+    expect(sanitizeHttpUrl('ftp://example.com/file')).toBeNull();
+    expect(sanitizeHttpUrl('https://user:pass@example.com/')).toBeNull();
+    expect(sanitizeHttpUrl('not a valid url')).toBeNull();
+    expect(sanitizeHttpUrl('https://www.google.com/')).toBe('https://www.google.com/');
+
+    // Explicit unsafe openUrl must be rejected (must NOT fall back to pageUrl)
+    const malicious = normalizeExecutionResult(
+      { success: true, data: { openUrl: 'javascript:alert(document.cookie)' } },
+      { pageUrl: 'https://example.com/', pageTitle: 'Example' }
+    );
+    expect(malicious.data.openUrl).toBeUndefined();
+    expect(extractWebsitePreview(malicious)).toBeNull();
+  });
+
+  it('returns validated website_preview on GET /api/automations/executions/:id and null for unsafe URLs', async () => {
+    const mockRows = {
+      'exec-safe': {
+        id: 'exec-safe',
+        automation_id: 'a-1',
+        user_id: 'user-1',
+        status: 'SUCCESS',
+        result: {
+          success: true,
+          message: 'YouTube opened successfully!',
+          data: {
+            website: 'YouTube',
+            title: 'YouTube',
+            currentUrl: 'https://www.youtube.com/',
+            openUrl: 'https://www.youtube.com/',
+            pageLoaded: true,
+          },
+        },
+      },
+      'exec-unsafe': {
+        id: 'exec-unsafe',
+        automation_id: 'a-1',
+        user_id: 'user-1',
+        status: 'SUCCESS',
+        result: {
+          success: true,
+          data: { openUrl: 'javascript:alert(1)' },
+        },
+      },
+    };
+
+    setSupabaseClientForTests({
+      auth: {
+        async getUser() {
+          return { data: { user: { id: 'user-1', email: 'u@example.com' } }, error: null };
+        },
+      },
+      from: () => ({
+        select: () => ({
+          eq: (_k, v) => {
+            const matched = mockRows[v] || null;
+            return {
+              eq: () => ({
+                maybeSingle: async () => ({ data: matched, error: null }),
+              }),
+            };
+          },
+        }),
+      }),
+    });
+
+    try {
+      const safeRes = await request(app)
+        .get('/api/automations/executions/exec-safe')
+        .set('Authorization', 'Bearer mock-token');
+      expect(safeRes.status).toBe(200);
+      expect(safeRes.body.execution.website_preview).toEqual({
+        website: 'YouTube',
+        title: 'YouTube',
+        currentUrl: 'https://www.youtube.com/',
+        openUrl: 'https://www.youtube.com/',
+        pageLoaded: true,
+      });
+
+      const unsafeRes = await request(app)
+        .get('/api/automations/executions/exec-unsafe')
+        .set('Authorization', 'Bearer mock-token');
+      expect(unsafeRes.status).toBe(200);
+      expect(unsafeRes.body.execution.website_preview).toBeNull();
+    } finally {
+      setSupabaseClientForTests(null);
+    }
   });
 });

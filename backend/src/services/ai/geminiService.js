@@ -205,7 +205,11 @@ async function callGemini({ prompt, maxOutputTokens = 320, temperature = 0.2, js
 
   consumeQuota(userId);
 
-  const model = env.geminiModel || 'gemini-flash-lite-latest';
+  const model = (env.geminiModel || 'gemini-flash-lite-latest')
+    .trim()
+    .toLowerCase()
+    .replace(/^models\//, '')
+    .replace(/\s+/g, '-');
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
 
   const controller = new AbortController();

@@ -24,6 +24,7 @@ import {
   publishCancelSignal,
   subscribeAutomationEvents,
 } from '../services/automations/eventBus.js';
+import { extractWebsitePreview } from '../services/automations/resultNormalizer.js';
 
 const router = Router();
 
@@ -212,7 +213,12 @@ router.get('/executions/all', async (req, res, next) => {
       );
     }
 
-    res.json({ executions: list });
+    res.json({
+      executions: list.map((exec) => ({
+        ...exec,
+        website_preview: extractWebsitePreview(exec.result),
+      })),
+    });
   } catch (err) {
     next(err);
   }
@@ -232,7 +238,12 @@ router.get('/executions/:executionId', async (req, res, next) => {
     if (!data) {
       return res.status(404).json({ error: 'Execution not found', code: 'NOT_FOUND' });
     }
-    res.json({ execution: data });
+    res.json({
+      execution: {
+        ...data,
+        website_preview: extractWebsitePreview(data.result),
+      },
+    });
   } catch (err) {
     next(err);
   }

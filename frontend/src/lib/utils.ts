@@ -164,3 +164,92 @@ export const COMMON_TIMEZONES = [
   'Asia/Tokyo',
   'Australia/Sydney',
 ];
+
+/**
+ * Strictly validates HTTP/HTTPS URLs before opening or displaying as clickable actions.
+ * Blocks javascript:, data:, file:, vbscript:, malformed URLs, and embedded credentials.
+ */
+export function getSafeHttpUrl(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 2048) return null;
+  if (/[\u0000-\u001F\u007F]/.test(trimmed)) return null;
+
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    if (parsed.username || parsed.password) return null;
+    if (!parsed.hostname) return null;
+    return parsed.href;
+  } catch {
+    return null;
+  }
+}
+
+export interface SafeWebsitePreview {
+  website: string;
+  title: string | null;
+  currentUrl: string;
+  openUrl: string;
+  pageLoaded: boolean;
+}
+
+/**
+ * Extracts and re-validates a Website Preview from an automation execution record.
+ * Prefers server-validated `website_preview`, with safe fallback parsing for raw `result`.
+ */
+export function getExecutionWebsitePreview(execution?: {
+  website_preview?: Partial<SafeWebsitePreview> | null;
+  result?: Record<string, unknown> | null;
+} | null): SafeWebsitePreview | null {
+  if (!execution) return null;
+
+  const fromApi = execution.website_preview;
+  if (fromApi) {
+    const safeOpen = getSafeHttpUrl(fromApi.openUrl);
+    if (safeOpen) {
+      const safeCurrent = getSafeHttpUrl(fromApi.currentUrl) || safeOpen;
+      let fallbackHost = 'Website';
+      try {
+        fallbackHost = new URL(safeOpen).hostname.replace(/^www\./i, '') || 'Website';
+      } catch {
+        // ignore
+      }
+      return {
+        website: typeof fromApi.website === 'string' && fromApi.website.trim() ? fromApi.website.trim() : fallbackHost,
+        title: typeof fromApi.title === 'string' && fromApi.title.trim() ? fromApi.title.trim() : null,
+        currentUrl: safeCurrent,
+        openUrl: safeOpen,
+        pageLoaded: typeof fromApi.pageLoaded === 'boolean' ? fromApi.pageLoaded : true,
+      };
+    }
+  }
+
+  const res = execution.result;
+  if (!res || typeof res !== 'object' || Array.isArray(res)) return null;
+  const data = res.data && typeof res.data === 'object' && !Array.isArray(res.data)
+    ? (res.data as Record<string, unknown>)
+    : null;
+
+  const safeOpen = getSafeHttpUrl(data?.openUrl ?? res.openUrl);
+  if (!safeOpen) return null;
+
+  const safeCurrent = getSafeHttpUrl(data?.currentUrl ?? res.currentUrl) || safeOpen;
+  let host = 'Website';
+  try {
+    host = new URL(safeOpen).hostname.replace(/^www\./i, '') || 'Website';
+  } catch {
+    // ignore
+  }
+
+  const rawWebsite = data?.website ?? res.website;
+  const rawTitle = data?.title ?? res.title;
+
+  return {
+    website: typeof rawWebsite === 'string' && rawWebsite.trim() ? rawWebsite.trim() : host,
+    title: typeof rawTitle === 'string' && rawTitle.trim() ? rawTitle.trim() : null,
+    currentUrl: safeCurrent,
+    openUrl: safeOpen,
+    pageLoaded: typeof data?.pageLoaded === 'boolean' ? data.pageLoaded : true,
+  };
+}

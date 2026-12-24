@@ -380,3 +380,48 @@ export interface DashboardStatsResponse {
     newsAlertScope?: NewsScope;
   };
 }
+
+export interface GeminiStatus {
+  configured: boolean;
+  model: string | null;
+  dailyLimit: number;
+  usedToday: number;
+  remainingToday: number;
+  userDailyLimit: number;
+  userUsedToday: number;
+  userRemainingToday: number;
+  rpmLimit: number;
+  resetDateUtc: string;
+}
+
+export interface ArticleAiSummary {
+  bullets: string[];
+  whyItMatters: string;
+  model: string;
+  generatedAt: string;
+  disclaimer: string;
+  cached?: boolean;
+  quota?: GeminiStatus;
+}
+
+export interface NewsAiBriefing {
+  scope: NewsScope;
+  headline: string;
+  bullets: string[];
+  watchNext: string;
+  headlinesCount: number;
+  model: string;
+  generatedAt: string;
+  disclaimer: string;
+  cached?: boolean;
+  quota?: GeminiStatus;
+}
+
+export interface PaginationInfo {
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
+  hasPrev?: boolean;
+  hasNext?: boolean;
+}

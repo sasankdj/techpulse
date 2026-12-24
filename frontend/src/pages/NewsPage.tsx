@@ -3,13 +3,17 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Bookmark,
+  Copy,
   Filter,
   Info,
+  Loader2,
   Newspaper,
   Plus,
   RefreshCw,
   Rss,
   Search,
+  Sparkles,
+  StickyNote,
   Trash2,
   X,
 } from 'lucide-react';
@@ -19,8 +23,9 @@ import { ROUTE_TO_GROUP } from '../components/layout/navigation';
 import { ArticleCard } from '../components/news/ArticleCard';
 import { ArticleClusterModal } from '../components/news/ArticleClusterModal';
 import { NewsScopeSwitch } from '../components/news/NewsScopeSwitch';
-import { Button, EmptyState, ErrorState, Skeleton } from '../components/ui/Primitives';
-import type { Article, CustomFeed, NewsScope } from '../types';
+import { Pagination } from '../components/ui/Pagination';
+import { Badge, Button, EmptyState, ErrorState, Skeleton } from '../components/ui/Primitives';
+import type { Article, ArticleAiSummary, CustomFeed, NewsAiBriefing, NewsScope } from '../types';
 
 export function NewsPage({ savedOnly = false }: { savedOnly?: boolean }) {
   const { topic } = useParams<{ topic?: string }>();
@@ -38,12 +43,19 @@ export function NewsPage({ savedOnly = false }: { savedOnly?: boolean }) {
   const [sort, setSort] = useState(searchParams.get('sort') || 'latest');
   const [label, setLabel] = useState('all');
   const [unreadOnly, setUnreadOnly] = useState(false);
+  const [page, setPage] = useState(Math.max(1, Number(searchParams.get('page')) || 1));
+  const [pageSize, setPageSize] = useState(24);
   const [clusterId, setClusterId] = useState<string | null>(null);
   const [savingFeedName, setSavingFeedName] = useState('');
   const [showSaveFeedInput, setShowSaveFeedInput] = useState(false);
+  const [aiBriefing, setAiBriefing] = useState<NewsAiBriefing | null>(null);
+  const [aiSummaries, setAiSummaries] = useState<Record<string, ArticleAiSummary | null>>({});
+  const [aiLoadingId, setAiLoadingId] = useState<string | null>(null);
 
   useEffect(() => {
     setSelectedCategory('all');
+    setPage(Math.max(1, Number(searchParams.get('page')) || 1));
+    setAiBriefing(null);
     if (topicMeta?.defaultScope) {
       setScope(topicMeta.defaultScope);
     } else if (!topic) {
@@ -58,6 +70,12 @@ export function NewsPage({ savedOnly = false }: { savedOnly?: boolean }) {
       setScope(urlScope);
     }
   }, [topic, savedOnly, searchParams]);
+
+  const { data: aiStatus, refetch: refetchAiStatus } = useQuery({
+    queryKey: ['ai-status'],
+    queryFn: () => api.getAiStatus(),
+    staleTime: 60000,
+  });
 
   const { data: categoriesData } = useQuery({
     queryKey: ['categories'],
@@ -98,12 +116,107 @@ export function NewsPage({ savedOnly = false }: { savedOnly?: boolean }) {
     label: label !== 'all' ? label : undefined,
     bookmarked: savedOnly ? 'true' : undefined,
     unread: unreadOnly ? 'true' : undefined,
+    page: String(page),
+    limit: String(pageSize),
   };
 
-  const { data, isLoading, error, refetch } = useQuery({
+  const { data, isLoading, isFetching, error, refetch } = useQuery({
     queryKey: ['news', queryKeyParams],
     queryFn: () => api.getNews(queryKeyParams),
+    placeholderData: (prev) => prev,
   });
+
+  const handlePageChange = (nextPage: number) => {
+    setPage(nextPage);
+    const nextParams = new URLSearchParams(searchParams);
+    if (nextPage > 1) nextParams.set('page', String(nextPage));
+    else nextParams.delete('page');
+    setSearchParams(nextParams, { replace: true });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const resetToFirstPage = () => {
+    setPage(1);
+    if (searchParams.has('page')) {
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.delete('page');
+      setSearchParams(nextParams, { replace: true });
+    }
+  };
+
+  const briefingMutation = useMutation({
+    mutationFn: () =>
+      api.generateAiBriefing({
+        scope: !topicMeta ? scope : topicMeta.defaultScope || 'all',
+        category: selectedCategory !== 'all' ? selectedCategory : undefined,
+        group: selectedCategory === 'all' && topicMeta ? topicMeta.groupName : undefined,
+      }),
+    onSuccess: (res) => {
+      setAiBriefing(res.briefing);
+      refetchAiStatus();
+      queryClient.invalidateQueries({ queryKey: ['ai-status'] });
+      toast({
+        title: res.briefing.cached ? 'AI Briefing loaded (cached — 0 quota used)' : 'AI Briefing ready',
+        description: `Remaining today: ${res.briefing.quota?.userRemainingToday ?? '?'}/${res.briefing.quota?.userDailyLimit ?? '?'}`,
+        variant: 'success',
+      });
+    },
+    onError: (err: Error) => {
+      toast({ title: 'AI Briefing unavailable', description: err.message, variant: 'error' });
+    },
+  });
+
+  const handleAiSummarizeArticle = async (article: Article) => {
+    // Toggle hide if already displayed
+    if (aiSummaries[article.id]) {
+      setAiSummaries((prev) => ({ ...prev, [article.id]: null }));
+      return;
+    }
+    setAiLoadingId(article.id);
+    try {
+      const res = await api.summarizeArticle({
+        articleId: article.id,
+        title: article.title,
+        description: article.content_excerpt || article.description,
+        sourceName: article.source?.name,
+      });
+      setAiSummaries((prev) => ({ ...prev, [article.id]: res.summary }));
+      refetchAiStatus();
+      queryClient.invalidateQueries({ queryKey: ['ai-status'] });
+    } catch (err) {
+      toast({
+        title: 'AI Summary unavailable',
+        description: (err as Error).message,
+        variant: 'error',
+      });
+    } finally {
+      setAiLoadingId(null);
+    }
+  };
+
+  const handleSaveBriefingToNotes = () => {
+    if (!aiBriefing) return;
+    const content = [
+      aiBriefing.bullets.map((b) => `• ${b}`).join('\n'),
+      aiBriefing.watchNext ? `\nWatch next: ${aiBriefing.watchNext}` : '',
+      `\n---\n${aiBriefing.disclaimer}`,
+    ].join('\n');
+    api
+      .createNote({
+        title: `AI Briefing: ${aiBriefing.headline}`,
+        content,
+        tags: ['ai-briefing', aiBriefing.scope],
+        color: 'indigo',
+      })
+      .then(() => {
+        queryClient.invalidateQueries({ queryKey: ['notes'] });
+        queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] });
+        toast({ title: 'Briefing saved to Notes', variant: 'success' });
+      })
+      .catch((err: Error) => {
+        toast({ title: 'Could not save note', description: err.message, variant: 'error' });
+      });
+  };
 
   const articleStateMutation = useMutation({
     mutationFn: ({ id, patch }: { id: string; patch: { is_read?: boolean; is_bookmarked?: boolean } }) =>
@@ -215,6 +328,7 @@ export function NewsPage({ savedOnly = false }: { savedOnly?: boolean }) {
     setScope(feed.scope);
     setSelectedCategory(feed.categories?.[0] || 'all');
     setQ(feed.q || '');
+    resetToFirstPage();
   };
 
   const deleteCustomFeed = (id: string) => {
@@ -229,6 +343,7 @@ export function NewsPage({ savedOnly = false }: { savedOnly?: boolean }) {
     setLabel('all');
     setUnreadOnly(false);
     setSort('latest');
+    setPage(1);
     if (!topicMeta) setScope('all');
     setSearchParams({});
   };
@@ -267,6 +382,31 @@ export function NewsPage({ savedOnly = false }: { savedOnly?: boolean }) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {!savedOnly && (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => briefingMutation.mutate()}
+              disabled={briefingMutation.isPending || (aiStatus ? !aiStatus.configured : false)}
+              title={
+                aiStatus?.configured
+                  ? `Generate cached AI briefing (${aiStatus.userRemainingToday}/${aiStatus.userDailyLimit} left today)`
+                  : 'Set GEMINI_API_KEY on backend to enable optional free-tier AI briefing'
+              }
+            >
+              {briefingMutation.isPending ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-indigo-500" />
+              ) : (
+                <Sparkles className="h-3.5 w-3.5 text-indigo-500" />
+              )}
+              AI Brief
+              {aiStatus?.configured && (
+                <span className="ml-0.5 font-mono text-[10px] text-zinc-400">
+                  {aiStatus.userRemainingToday}/{aiStatus.userDailyLimit}
+                </span>
+              )}
+            </Button>
+          )}
           <Link to="/sources">
             <Button variant="secondary" size="sm">
               <Rss className="h-3.5 w-3.5" />
@@ -285,6 +425,69 @@ export function NewsPage({ savedOnly = false }: { savedOnly?: boolean }) {
         </div>
       </div>
 
+      {/* Expandable Cached Gemini AI Briefing */}
+      {aiBriefing && (
+        <div className="rounded-xl border border-indigo-500/30 bg-indigo-500/5 p-4 space-y-2.5 animate-fade-in">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Sparkles className="h-4 w-4 text-indigo-500 shrink-0" />
+              <div>
+                <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">{aiBriefing.headline}</h2>
+                <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                  <Badge variant="indigo">{aiBriefing.model}</Badge>
+                  {aiBriefing.cached && <Badge variant="emerald">Cached · 0 quota</Badge>}
+                  <span className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                    Based on top {aiBriefing.headlinesCount} headlines
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  const text = [
+                    aiBriefing.headline,
+                    ...aiBriefing.bullets.map((b) => `• ${b}`),
+                    aiBriefing.watchNext ? `Watch next: ${aiBriefing.watchNext}` : '',
+                  ]
+                    .filter(Boolean)
+                    .join('\n');
+                  navigator.clipboard?.writeText(text);
+                  toast({ title: 'Briefing copied', variant: 'success' });
+                }}
+              >
+                <Copy className="h-3.5 w-3.5" />
+                Copy
+              </Button>
+              <Button variant="ghost" size="sm" onClick={handleSaveBriefingToNotes}>
+                <StickyNote className="h-3.5 w-3.5" />
+                Save Note
+              </Button>
+              <Button variant="ghost" size="icon" onClick={() => setAiBriefing(null)} aria-label="Close briefing">
+                <X className="h-3.5 w-3.5" />
+              </Button>
+            </div>
+          </div>
+
+          <ul className="list-disc pl-5 space-y-1 text-xs text-zinc-700 dark:text-zinc-300 leading-relaxed">
+            {aiBriefing.bullets.map((b, i) => (
+              <li key={i}>{b}</li>
+            ))}
+          </ul>
+
+          {aiBriefing.watchNext && (
+            <p className="text-xs text-indigo-700 dark:text-indigo-300 bg-indigo-500/10 rounded-lg px-3 py-2">
+              <span className="font-semibold">Watch next:</span> {aiBriefing.watchNext}
+            </p>
+          )}
+
+          <p className="text-[10px] text-zinc-500 dark:text-zinc-400">{aiBriefing.disclaimer}</p>
+        </div>
+      )}
+
       {/* Scope Switch + Custom Saved Feeds */}
       {!topicMeta && (
         <div className="flex flex-wrap items-center justify-between gap-2.5">
@@ -295,6 +498,8 @@ export function NewsPage({ savedOnly = false }: { savedOnly?: boolean }) {
                 setScope(next);
                 setSelectedCategory('all');
                 setSelectedSource('all');
+                setAiBriefing(null);
+                resetToFirstPage();
               }}
             />
 
@@ -356,7 +561,10 @@ export function NewsPage({ savedOnly = false }: { savedOnly?: boolean }) {
             <input
               type="search"
               value={q}
-              onChange={(e) => setQ(e.target.value)}
+              onChange={(e) => {
+                setQ(e.target.value);
+                resetToFirstPage();
+              }}
               placeholder="Search headlines, descriptions, or sources..."
               className="w-full h-9 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#0b0b0e] pl-8 pr-3 text-xs focus:outline-none focus:border-indigo-500"
             />
@@ -365,7 +573,10 @@ export function NewsPage({ savedOnly = false }: { savedOnly?: boolean }) {
           <div className="grid grid-cols-2 sm:flex flex-wrap gap-2">
             <select
               value={selectedSource}
-              onChange={(e) => setSelectedSource(e.target.value)}
+              onChange={(e) => {
+                setSelectedSource(e.target.value);
+                resetToFirstPage();
+              }}
               aria-label="Filter by source"
               className="h-9 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#0b0b0e] px-2.5 text-xs focus:outline-none focus:border-indigo-500"
             >
@@ -379,7 +590,10 @@ export function NewsPage({ savedOnly = false }: { savedOnly?: boolean }) {
 
             <select
               value={dateRange}
-              onChange={(e) => setDateRange(e.target.value)}
+              onChange={(e) => {
+                setDateRange(e.target.value);
+                resetToFirstPage();
+              }}
               aria-label="Filter by date"
               className="h-9 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#0b0b0e] px-2.5 text-xs focus:outline-none focus:border-indigo-500"
             >
@@ -391,7 +605,10 @@ export function NewsPage({ savedOnly = false }: { savedOnly?: boolean }) {
 
             <select
               value={label}
-              onChange={(e) => setLabel(e.target.value)}
+              onChange={(e) => {
+                setLabel(e.target.value);
+                resetToFirstPage();
+              }}
               aria-label="Filter by importance"
               className="h-9 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#0b0b0e] px-2.5 text-xs focus:outline-none focus:border-indigo-500"
             >
@@ -404,7 +621,10 @@ export function NewsPage({ savedOnly = false }: { savedOnly?: boolean }) {
 
             <select
               value={sort}
-              onChange={(e) => setSort(e.target.value)}
+              onChange={(e) => {
+                setSort(e.target.value);
+                resetToFirstPage();
+              }}
               aria-label="Sort order"
               className="h-9 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#0b0b0e] px-2.5 text-xs focus:outline-none focus:border-indigo-500"
             >
@@ -420,7 +640,10 @@ export function NewsPage({ savedOnly = false }: { savedOnly?: boolean }) {
             <Filter className="h-3.5 w-3.5 text-zinc-400 shrink-0 mr-0.5" />
             <button
               type="button"
-              onClick={() => setSelectedCategory('all')}
+              onClick={() => {
+                setSelectedCategory('all');
+                resetToFirstPage();
+              }}
               className={`shrink-0 rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
                 selectedCategory === 'all'
                   ? 'bg-indigo-600 text-white'
@@ -433,7 +656,10 @@ export function NewsPage({ savedOnly = false }: { savedOnly?: boolean }) {
               <button
                 key={cat.slug}
                 type="button"
-                onClick={() => setSelectedCategory(cat.slug)}
+                onClick={() => {
+                  setSelectedCategory(cat.slug);
+                  resetToFirstPage();
+                }}
                 className={`shrink-0 rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
                   selectedCategory === cat.slug
                     ? 'bg-indigo-600 text-white'
@@ -450,7 +676,10 @@ export function NewsPage({ savedOnly = false }: { savedOnly?: boolean }) {
               <input
                 type="checkbox"
                 checked={unreadOnly}
-                onChange={(e) => setUnreadOnly(e.target.checked)}
+                onChange={(e) => {
+                  setUnreadOnly(e.target.checked);
+                  resetToFirstPage();
+                }}
                 className="rounded border-zinc-400 text-indigo-600 focus:ring-indigo-500"
               />
               Unread only
@@ -468,12 +697,20 @@ export function NewsPage({ savedOnly = false }: { savedOnly?: boolean }) {
         </div>
       </div>
 
-      {/* Transparency Note */}
-      <div className="flex items-center gap-2 text-[11px] text-zinc-500 dark:text-zinc-400 px-1">
-        <Info className="h-3.5 w-3.5 shrink-0 text-indigo-500" />
-        <span>
-          Feeds refresh automatically every 15 minutes. Summaries are automated RSS excerpts ranked by free rule-based intelligence.
-        </span>
+      {/* Transparency Note & Total Count */}
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-500 dark:text-zinc-400 px-1">
+        <div className="flex items-center gap-2">
+          <Info className="h-3.5 w-3.5 shrink-0 text-indigo-500" />
+          <span>
+            Feeds refresh every 15m. Ranking is free &amp; rule-based; optional Gemini AI summaries are on-demand &amp; cached.
+          </span>
+        </div>
+        {data?.pagination && data.pagination.total > 0 && (
+          <span className="font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
+            Page {data.pagination.page} of {Math.max(1, data.pagination.totalPages)} ·{' '}
+            {data.pagination.total.toLocaleString()} total
+          </span>
+        )}
       </div>
 
       {/* Articles Grid */}
@@ -513,25 +750,45 @@ export function NewsPage({ savedOnly = false }: { savedOnly?: boolean }) {
           }
         />
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {(data?.articles || []).map((article) => (
-            <ArticleCard
-              key={article.id}
-              article={article}
-              onOpenCluster={(cid) => setClusterId(cid)}
-              onSaveToNote={(a) => saveToNoteMutation.mutate(a)}
-              onCreateTask={(a) => createTaskFromArticleMutation.mutate(a)}
-              onToggleBookmark={(a) =>
-                articleStateMutation.mutate({
-                  id: a.id,
-                  patch: { is_bookmarked: !a.is_bookmarked },
-                })
-              }
-              onToggleRead={(a) =>
-                articleStateMutation.mutate({ id: a.id, patch: { is_read: !a.is_read } })
-              }
+        <div className="space-y-4">
+          <div className={`grid grid-cols-1 md:grid-cols-2 gap-4 transition-opacity ${isFetching ? 'opacity-70' : ''}`}>
+            {(data?.articles || []).map((article) => (
+              <ArticleCard
+                key={article.id}
+                article={article}
+                onOpenCluster={(cid) => setClusterId(cid)}
+                onSaveToNote={(a) => saveToNoteMutation.mutate(a)}
+                onCreateTask={(a) => createTaskFromArticleMutation.mutate(a)}
+                onAiSummarize={aiStatus?.configured ? handleAiSummarizeArticle : undefined}
+                aiSummary={aiSummaries[article.id] || null}
+                aiLoading={aiLoadingId === article.id}
+                onToggleBookmark={(a) =>
+                  articleStateMutation.mutate({
+                    id: a.id,
+                    patch: { is_bookmarked: !a.is_bookmarked },
+                  })
+                }
+                onToggleRead={(a) =>
+                  articleStateMutation.mutate({ id: a.id, patch: { is_read: !a.is_read } })
+                }
+              />
+            ))}
+          </div>
+
+          {data?.pagination && (
+            <Pagination
+              page={data.pagination.page}
+              limit={data.pagination.limit}
+              total={data.pagination.total}
+              totalPages={data.pagination.totalPages}
+              isLoading={isFetching}
+              onPageChange={handlePageChange}
+              onLimitChange={(nextLimit) => {
+                setPageSize(nextLimit);
+                resetToFirstPage();
+              }}
             />
-          ))}
+          )}
         </div>
       )}
 

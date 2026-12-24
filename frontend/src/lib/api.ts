@@ -3,6 +3,7 @@ import { getSupabaseClient } from './supabase';
 import { PREVIEW_CATEGORIES, PREVIEW_SOURCE_PRESETS, previewStore } from './mockData';
 import type {
   Article,
+  ArticleAiSummary,
   Automation,
   AutomationExecution,
   AutomationScheduleConfig,
@@ -13,12 +14,15 @@ import type {
   DashboardStatsResponse,
   DiscoveredFeed,
   FeedPreview,
+  GeminiStatus,
   LinksStats,
+  NewsAiBriefing,
   NewsScope,
   Note,
   NoteStats,
   NotificationLog,
   NotificationPreferences,
+  PaginationInfo,
   Reminder,
   SavedLink,
   Source,
@@ -199,7 +203,7 @@ export const api = {
 
   async getNews(params: Record<string, string | undefined>): Promise<{
     articles: Article[];
-    pagination: { page: number; limit: number; total: number; totalPages: number };
+    pagination: PaginationInfo;
   }> {
     if (!isSupabaseConfigured) return previewStore.getNews(params);
     const search = new URLSearchParams();
@@ -607,6 +611,80 @@ export const api = {
     }
     return requestJson<{ delivered: boolean; message: string }>('/api/telegram/test', {
       method: 'POST',
+    });
+  },
+
+  async getAiStatus(): Promise<GeminiStatus> {
+    if (!isSupabaseConfigured) {
+      return {
+        configured: false,
+        model: null,
+        dailyLimit: 25,
+        usedToday: 0,
+        remainingToday: 25,
+        userDailyLimit: 10,
+        userUsedToday: 0,
+        userRemainingToday: 10,
+        rpmLimit: 4,
+        resetDateUtc: new Date().toISOString().slice(0, 10),
+      };
+    }
+    return requestJson('/api/ai/status');
+  },
+
+  async summarizeArticle(payload: {
+    articleId?: string;
+    title: string;
+    description?: string | null;
+    sourceName?: string;
+  }): Promise<{ summary: ArticleAiSummary }> {
+    if (!isSupabaseConfigured) {
+      throw new ApiError(
+        'Gemini AI summaries require the backend server with GEMINI_API_KEY configured.',
+        503,
+        'GEMINI_NOT_CONFIGURED'
+      );
+    }
+    return requestJson('/api/ai/summarize-article', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async generateAiBriefing(payload: {
+    scope: NewsScope;
+    category?: string;
+    group?: string;
+  }): Promise<{ briefing: NewsAiBriefing }> {
+    if (!isSupabaseConfigured) {
+      throw new ApiError(
+        'Gemini AI briefing requires the backend server with GEMINI_API_KEY configured.',
+        503,
+        'GEMINI_NOT_CONFIGURED'
+      );
+    }
+    return requestJson('/api/ai/briefing', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async parseReminderWithAi(payload: {
+    text: string;
+    timezone?: string;
+  }): Promise<{
+    parsed: { title: string; remindAt: string; timezone: string; recurrenceRule: string; parser: string } | null;
+    engine: string;
+    fallbackReason?: string;
+    cached?: boolean;
+    quota?: GeminiStatus;
+  }> {
+    if (!isSupabaseConfigured) {
+      return { parsed: null, engine: 'preview' };
+    }
+    return requestJson('/api/ai/parse-reminder', {
+      method: 'POST',
+      body: JSON.stringify(payload),
     });
   },
 };

@@ -48,6 +48,13 @@ export const env = {
   ollamaBaseUrl: (process.env.OLLAMA_BASE_URL || '').trim(),
   ollamaModel: (process.env.OLLAMA_MODEL || 'llama3.2').trim(),
 
+  // Optional Free-Tier Gemini AI (strictly capped & cached — never auto-called during RSS ingestion)
+  geminiApiKey: (process.env.GEMINI_API_KEY || '').trim(),
+  geminiModel: (process.env.GEMINI_MODEL || 'gemini-flash-lite-latest').trim(),
+  geminiDailyLimit: Math.max(1, Math.min(200, Number(process.env.GEMINI_DAILY_LIMIT || 25))),
+  geminiPerUserDailyLimit: Math.max(1, Math.min(100, Number(process.env.GEMINI_PER_USER_DAILY_LIMIT || 10))),
+  geminiRpmLimit: Math.max(1, Math.min(15, Number(process.env.GEMINI_RPM_LIMIT || 4))),
+
   // Browser Automations (Playwright + Supabase persistent scheduler — no Redis/Docker required)
   automationConcurrency: Math.max(1, Math.min(3, Number(process.env.AUTOMATION_CONCURRENCY || 1))),
   automationDefaultTimeoutMs: Math.max(5000, Math.min(300000, Number(process.env.AUTOMATION_DEFAULT_TIMEOUT_MS || 60000))),
@@ -60,6 +67,7 @@ export function getCapabilities() {
   const defaultTelegramConfigured = Boolean(env.telegramBotToken);
   const encryptionConfigured = Boolean(env.credentialsEncryptionKey && env.credentialsEncryptionKey.length >= 32);
   const ollamaConfigured = Boolean(env.ollamaBaseUrl);
+  const geminiConfigured = Boolean(env.geminiApiKey);
 
   return {
     supabaseConfigured,
@@ -67,6 +75,8 @@ export function getCapabilities() {
     defaultTelegramConfigured,
     encryptionConfigured,
     ollamaConfigured,
+    geminiConfigured,
+    geminiModel: geminiConfigured ? env.geminiModel : null,
     timezone: env.tz,
   };
 }

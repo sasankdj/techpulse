@@ -627,9 +627,23 @@ export const previewStore = {
       list.sort((a, b) => new Date(b.published_at).getTime() - new Date(a.published_at).getTime());
     }
 
+    const pageNum = Math.max(1, Number(params.page) || 1);
+    const limitNum = Math.min(60, Math.max(1, Number(params.limit) || 24));
+    const total = list.length;
+    const totalPages = total > 0 ? Math.ceil(total / limitNum) : 0;
+    const start = (pageNum - 1) * limitNum;
+    const paged = list.slice(start, start + limitNum);
+
     return {
-      articles: list,
-      pagination: { page: 1, limit: 24, total: list.length, totalPages: 1 },
+      articles: paged,
+      pagination: {
+        page: pageNum,
+        limit: limitNum,
+        total,
+        totalPages,
+        hasPrev: pageNum > 1,
+        hasNext: totalPages > 0 ? pageNum < totalPages : false,
+      },
     };
   },
 

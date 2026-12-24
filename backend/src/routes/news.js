@@ -130,6 +130,22 @@ router.get('/clusters/:clusterId', optionalAuth, async (req, res, next) => {
   }
 });
 
+async function fetchCategoriesForArticles(supabase, articleIds) {
+  const map = new Map();
+  if (!articleIds.length) return map;
+  const { data } = await supabase
+    .from('article_categories')
+    .select('article_id, categories(id, name, slug, group_name)')
+    .in('article_id', articleIds);
+
+  for (const row of data || []) {
+    if (!row.categories) continue;
+    if (!map.has(row.article_id)) map.set(row.article_id, []);
+    map.get(row.article_id).push(row.categories);
+  }
+  return map;
+}
+
 async function handleListNews(req, res, next) {
   try {
     const supabase = requireSupabase();
@@ -152,8 +168,8 @@ async function handleListNews(req, res, next) {
     const limitNum = Math.min(60, Math.max(1, Number(limit) || 24));
     const offset = (pageNum - 1) * limitNum;
 
-    // Resolve category filter article IDs if category or group provided
-    let categoryArticleIds = null;
+    // Resolve category IDs (tiny list — avoids huge ?id=in.(...) URLs that trigger PostgREST/Warp 431 errors)
+    let catIds = null;
     if (category || group) {
       let catQuery = supabase.from('categories').select('id');
       if (category) {
@@ -163,130 +179,165 @@ async function handleListNews(req, res, next) {
         catQuery = catQuery.eq('group_name', String(group));
       }
       const { data: catRows } = await catQuery;
-      const catIds = (catRows || []).map((c) => c.id);
+      catIds = (catRows || []).map((c) => c.id);
       if (catIds.length === 0) {
-        return res.json({ articles: [], pagination: { page: pageNum, limit: limitNum, total: 0 } });
-      }
-
-      const { data: links } = await supabase
-        .from('article_categories')
-        .select('article_id')
-        .in('category_id', catIds);
-
-      categoryArticleIds = Array.from(new Set((links || []).map((l) => l.article_id)));
-      if (categoryArticleIds.length === 0) {
-        return res.json({ articles: [], pagination: { page: pageNum, limit: limitNum, total: 0 } });
+        return res.json({
+          articles: [],
+          pagination: { page: pageNum, limit: limitNum, total: 0, totalPages: 0, hasPrev: false, hasNext: false },
+        });
       }
     }
 
-    // Resolve bookmarked filter if requested
-    let bookmarkedIds = null;
-    if (bookmarked === 'true') {
-      if (!req.user) {
-        return res.status(401).json({ error: 'Sign in required to view saved articles', code: 'UNAUTHORIZED' });
-      }
-      const { data: savedRows } = await supabase
-        .from('user_articles')
-        .select('article_id')
-        .eq('user_id', req.user.id)
-        .eq('is_bookmarked', true);
-      bookmarkedIds = (savedRows || []).map((r) => r.article_id);
-      if (bookmarkedIds.length === 0) {
-        return res.json({ articles: [], pagination: { page: pageNum, limit: limitNum, total: 0 } });
-      }
+    // Bookmarked filter requires auth and uses an !inner join instead of huge ID lists
+    if (bookmarked === 'true' && !req.user) {
+      return res.status(401).json({ error: 'Sign in required to view saved articles', code: 'UNAUTHORIZED' });
     }
 
-    // Resolve read IDs to exclude when unread=true
-    let readIdsToExclude = [];
+    // For unread=true, only pass small exclude lists to PostgREST; larger sets filter safely in JS
+    // so request URLs never exceed Warp/PostgREST header limits.
+    let readIdSet = null;
+    let inlineExcludeIds = [];
     if (unread === 'true' && req.user) {
       const { data: readRows } = await supabase
         .from('user_articles')
         .select('article_id')
         .eq('user_id', req.user.id)
-        .eq('is_read', true);
-      readIdsToExclude = (readRows || []).map((r) => r.article_id);
-    }
-
-    let query = supabase
-      .from('articles')
-      .select(
-        '*, sources!inner(id, name, website_url, favicon_url, reliability_score, scope), article_categories(categories(id, name, slug, group_name))',
-        { count: 'exact' }
-      );
-
-    if (scope === 'tech' || scope === 'general') {
-      query = query.eq('scope', scope);
-    }
-
-    if (categoryArticleIds && bookmarkedIds) {
-      const bookmarkedSet = new Set(bookmarkedIds);
-      const intersection = categoryArticleIds.filter((id) => bookmarkedSet.has(id));
-      if (intersection.length === 0) {
-        return res.json({ articles: [], pagination: { page: pageNum, limit: limitNum, total: 0 } });
-      }
-      query = query.in('id', intersection);
-    } else if (categoryArticleIds) {
-      query = query.in('id', categoryArticleIds);
-    } else if (bookmarkedIds) {
-      query = query.in('id', bookmarkedIds);
-    }
-
-    if (readIdsToExclude.length > 0) {
-      query = query.not('id', 'in', `(${readIdsToExclude.join(',')})`);
-    }
-
-    if (source) {
-      if (/^[0-9a-f-]{36}$/i.test(String(source))) {
-        query = query.eq('source_id', String(source));
-      } else {
-        query = query.ilike('sources.name', `%${String(source).trim()}%`);
+        .eq('is_read', true)
+        .limit(1500);
+      const readIds = (readRows || []).map((r) => r.article_id);
+      if (readIds.length > 0 && readIds.length <= 60) {
+        inlineExcludeIds = readIds;
+      } else if (readIds.length > 60) {
+        readIdSet = new Set(readIds);
       }
     }
 
-    if (label && ['Breaking', 'Important', 'Trending', 'General'].includes(String(label))) {
-      query = query.eq('importance_label', String(label));
-    }
-
-    if (q && String(q).trim()) {
-      const term = String(q).trim().replace(/[%_,]/g, '');
-      query = query.or(`title.ilike.%${term}%,description.ilike.%${term}%`);
-    }
-
-    if (dateRange) {
-      const now = Date.now();
-      let ms = 0;
-      if (dateRange === '24h' || dateRange === 'today') ms = 24 * 3600000;
-      else if (dateRange === '7d') ms = 7 * 24 * 3600000;
-      else if (dateRange === '30d') ms = 30 * 24 * 3600000;
-      if (ms > 0) {
-        query = query.gte('published_at', new Date(now - ms).toISOString());
-      }
-    }
-
-    if (sort === 'important') {
-      query = query.order('importance_score', { ascending: false }).order('published_at', { ascending: false });
+    // Build compact select string using !inner joins for category/bookmark filtering
+    // (URL stays tiny even with 100,000+ articles in General News or any category!)
+    const selectParts = [
+      '*',
+      'sources!inner(id, name, website_url, favicon_url, reliability_score, scope)',
+    ];
+    if (catIds && catIds.length > 0) {
+      selectParts.push('ac_filter:article_categories!inner(category_id)');
     } else {
-      query = query.order('published_at', { ascending: false });
+      selectParts.push('article_categories(categories(id, name, slug, group_name))');
+    }
+    if (bookmarked === 'true') {
+      selectParts.push('ua_filter:user_articles!inner(user_id, is_bookmarked)');
     }
 
-    query = query.range(offset, offset + limitNum - 1);
+    const buildQuery = (useScopeColumn = true) => {
+      let query = supabase
+        .from('articles')
+        .select(selectParts.join(', '), { count: 'exact' });
 
-    const { data, error, count } = await query;
+      if (useScopeColumn && (scope === 'tech' || scope === 'general')) {
+        query = query.eq('scope', scope);
+      }
+
+      if (catIds && catIds.length > 0) {
+        query = query.in('ac_filter.category_id', catIds);
+      }
+
+      if (bookmarked === 'true' && req.user) {
+        query = query
+          .eq('ua_filter.user_id', req.user.id)
+          .eq('ua_filter.is_bookmarked', true);
+      }
+
+      if (inlineExcludeIds.length > 0) {
+        query = query.not('id', 'in', `(${inlineExcludeIds.join(',')})`);
+      }
+
+      if (source) {
+        if (/^[0-9a-f-]{36}$/i.test(String(source))) {
+          query = query.eq('source_id', String(source));
+        } else {
+          query = query.ilike('sources.name', `%${String(source).trim()}%`);
+        }
+      }
+
+      if (label && ['Breaking', 'Important', 'Trending', 'General'].includes(String(label))) {
+        query = query.eq('importance_label', String(label));
+      }
+
+      if (q && String(q).trim()) {
+        const term = String(q).trim().replace(/[%_,]/g, '');
+        query = query.or(`title.ilike.%${term}%,description.ilike.%${term}%`);
+      }
+
+      if (dateRange) {
+        const now = Date.now();
+        let ms = 0;
+        if (dateRange === '24h' || dateRange === 'today') ms = 24 * 3600000;
+        else if (dateRange === '7d') ms = 7 * 24 * 3600000;
+        else if (dateRange === '30d') ms = 30 * 24 * 3600000;
+        if (ms > 0) {
+          query = query.gte('published_at', new Date(now - ms).toISOString());
+        }
+      }
+
+      if (sort === 'important') {
+        query = query.order('importance_score', { ascending: false }).order('published_at', { ascending: false });
+      } else {
+        query = query.order('published_at', { ascending: false });
+      }
+
+      if (readIdSet) {
+        // When user has >60 read articles, fetch a bounded window to avoid URL overflow
+        const scanStart = offset;
+        const scanEnd = offset + Math.min(200, limitNum * 4) - 1;
+        query = query.range(scanStart, scanEnd);
+      } else {
+        query = query.range(offset, offset + limitNum - 1);
+      }
+
+      return query;
+    };
+
+    let { data, error, count } = await buildQuery(true);
+    if (error && String(error.message).includes('scope')) {
+      const retry = await buildQuery(false);
+      data = retry.data;
+      error = retry.error;
+      count = retry.count;
+    }
     if (error) throw error;
 
-    const states = await fetchUserArticleStates(
-      supabase,
-      req.user?.id,
-      (data || []).map((a) => a.id)
-    );
+    let rows = data || [];
+    if (readIdSet) {
+      rows = rows.filter((r) => !readIdSet.has(r.id)).slice(0, limitNum);
+    }
+
+    const pageArticleIds = rows.map((a) => a.id);
+
+    // If we used ac_filter!inner, hydrate full category list for ONLY this page's <=60 articles
+    const [states, categoryMap] = await Promise.all([
+      fetchUserArticleStates(supabase, req.user?.id, pageArticleIds),
+      catIds && catIds.length > 0
+        ? fetchCategoriesForArticles(supabase, pageArticleIds)
+        : Promise.resolve(null),
+    ]);
+
+    const totalCount = count || 0;
+    const totalPages = totalCount > 0 ? Math.ceil(totalCount / limitNum) : 0;
 
     res.json({
-      articles: (data || []).map((row) => formatArticleRow(row, states)),
+      articles: rows.map((row) => {
+        const formatted = formatArticleRow(row, states);
+        if (categoryMap) {
+          formatted.categories = categoryMap.get(row.id) || [];
+        }
+        return formatted;
+      }),
       pagination: {
         page: pageNum,
         limit: limitNum,
-        total: count || 0,
-        totalPages: Math.ceil((count || 0) / limitNum),
+        total: totalCount,
+        totalPages,
+        hasPrev: pageNum > 1,
+        hasNext: totalPages > 0 ? pageNum < totalPages : false,
       },
     });
   } catch (err) {

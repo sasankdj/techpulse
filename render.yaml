@@ -37,5 +37,15 @@ services:
         value: mailto:admin@techpulse.app
       - key: TELEGRAM_BOT_TOKEN
         sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-flash-lite-latest
+      - key: GEMINI_DAILY_LIMIT
+        value: "25"
+      - key: GEMINI_PER_USER_DAILY_LIMIT
+        value: "10"
+      - key: GEMINI_RPM_LIMIT
+        value: "4"
       - key: CRON_SECRET
         generateValue: true

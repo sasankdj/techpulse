@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bell, LogOut, Monitor, Moon, Newspaper, Sun, User } from 'lucide-react';
+import { Bell, LogOut, Monitor, Moon, Newspaper, Sparkles, Sun, User } from 'lucide-react';
 import { api } from '../lib/api';
 import { useTheme, type ThemeMode } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { COMMON_TIMEZONES } from '../lib/utils';
-import { Button, Card, Skeleton, Toggle } from '../components/ui/Primitives';
+import { Badge, Button, Card, Skeleton, Toggle } from '../components/ui/Primitives';
 import type { NewsScope } from '../types';
 
 export function SettingsPage() {
@@ -29,6 +29,11 @@ export function SettingsPage() {
   const { data: sourcesData } = useQuery({
     queryKey: ['sources'],
     queryFn: () => api.getSources(),
+  });
+
+  const { data: aiStatus } = useQuery({
+    queryKey: ['ai-status'],
+    queryFn: () => api.getAiStatus(),
   });
 
   const [displayName, setDisplayName] = useState('');
@@ -326,7 +331,50 @@ export function SettingsPage() {
         </div>
       </Card>
 
-      {/* 4. Account */}
+      {/* 4. Optional Free-Tier Gemini AI Status */}
+      <Card className="p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Sparkles className="h-4 w-4 text-indigo-500" />
+            <h2 className="text-sm font-semibold">Gemini AI (Optional Free Tier)</h2>
+          </div>
+          <Badge variant={aiStatus?.configured ? 'emerald' : 'neutral'}>
+            {aiStatus?.configured ? 'Connected' : 'Not configured'}
+          </Badge>
+        </div>
+
+        <p className="text-xs text-zinc-500 dark:text-zinc-400">
+          Strictly on-demand and aggressively cached so your free-tier key is never wasted during background RSS syncs.
+          Configure <code className="font-mono text-[11px]">GEMINI_API_KEY</code> on your backend service (never in the frontend).
+        </p>
+
+        {aiStatus?.configured && (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1 text-xs">
+            <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#0d0d10] p-2.5">
+              <div className="text-[10px] text-zinc-500">Model</div>
+              <div className="font-mono font-medium truncate mt-0.5">{aiStatus.model}</div>
+            </div>
+            <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#0d0d10] p-2.5">
+              <div className="text-[10px] text-zinc-500">Your quota today</div>
+              <div className="font-mono font-medium mt-0.5">
+                {aiStatus.userRemainingToday}/{aiStatus.userDailyLimit} left
+              </div>
+            </div>
+            <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#0d0d10] p-2.5">
+              <div className="text-[10px] text-zinc-500">Server quota today</div>
+              <div className="font-mono font-medium mt-0.5">
+                {aiStatus.remainingToday}/{aiStatus.dailyLimit} left
+              </div>
+            </div>
+            <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#0d0d10] p-2.5">
+              <div className="text-[10px] text-zinc-500">Rate cap</div>
+              <div className="font-mono font-medium mt-0.5">{aiStatus.rpmLimit} req/min</div>
+            </div>
+          </div>
+        )}
+      </Card>
+
+      {/* 5. Account */}
       <Card className="p-5 space-y-4">
         <div className="flex items-center gap-2">
           <User className="h-4 w-4 text-indigo-500" />

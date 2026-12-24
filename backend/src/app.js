@@ -17,6 +17,7 @@ import telegramRoutes from './routes/telegram.js';
 import settingsRoutes from './routes/settings.js';
 import dashboardRoutes from './routes/dashboard.js';
 import cronRoutes from './routes/cron.js';
+import aiRoutes from './routes/ai.js';
 import { notFoundHandler, errorHandler } from './middleware/errorHandler.js';
 
 export function createApp() {
@@ -105,6 +106,7 @@ export function createApp() {
   app.use('/api/settings', settingsRoutes);
   app.use('/api/dashboard', dashboardRoutes);
   app.use('/api/cron', cronRoutes);
+  app.use('/api/ai', aiRoutes);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

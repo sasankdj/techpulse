@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { CalendarClock, Sparkles } from 'lucide-react';
+import { CalendarClock, Loader2, Sparkles } from 'lucide-react';
 import type { NotificationChannel, Reminder } from '../../types';
+import { api } from '../../lib/api';
 import { COMMON_TIMEZONES, formatDateTimeInTz, localWallClockToUtcIso } from '../../lib/utils';
 import { Button, Modal } from '../ui/Primitives';
 import { RecurrenceBuilder } from '../common/RecurrenceBuilder';
@@ -44,11 +45,14 @@ export function ReminderFormModal({
   const [timezone, setTimezone] = useState('Asia/Kolkata');
   const [recurrenceRule, setRecurrenceRule] = useState('once');
   const [channel, setChannel] = useState<NotificationChannel>('both');
+  const [aiParsing, setAiParsing] = useState(false);
+  const [parseNote, setParseNote] = useState<string | null>(null);
 
   useEffect(() => {
     if (open) {
       const defaults = getDefaultDateTime();
       setQuickText('');
+      setParseNote(null);
       if (initialReminder) {
         const d = new Date(initialReminder.remind_at);
         const pad = (n: number) => String(n).padStart(2, '0');
@@ -143,6 +147,50 @@ export function ReminderFormModal({
     setDate(explicitDate || `${target.getFullYear()}-${pad(target.getMonth() + 1)}-${pad(target.getDate())}`);
     setTime(parsedTime);
     setRecurrenceRule(rec);
+    setParseNote('Filled locally (0 AI quota used).');
+  };
+
+  const applyAiQuickFill = async () => {
+    const raw = quickText.trim();
+    if (!raw) return;
+    setAiParsing(true);
+    setParseNote(null);
+    try {
+      const res = await api.parseReminderWithAi({ text: raw, timezone });
+      if (!res.parsed) {
+        applyQuickFill();
+        return;
+      }
+      const d = new Date(res.parsed.remindAt);
+      if (!Number.isNaN(d.getTime())) {
+        const parts = new Intl.DateTimeFormat('en-CA', {
+          timeZone: timezone,
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit',
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: false,
+        }).formatToParts(d);
+        const get = (t: string) => parts.find((p) => p.type === t)?.value || '00';
+        const hh = get('hour') === '24' ? '00' : get('hour');
+        setDate(`${get('year')}-${get('month')}-${get('day')}`);
+        setTime(`${hh}:${get('minute')}`);
+      }
+      setTitle(res.parsed.title || raw);
+      if (res.parsed.recurrenceRule) setRecurrenceRule(res.parsed.recurrenceRule);
+      setParseNote(
+        res.engine === 'gemini'
+          ? res.cached
+            ? 'Parsed by Gemini (cached · 0 quota used).'
+            : 'Parsed by Gemini AI.'
+          : 'Parsed with local fallback parser (0 AI quota used).'
+      );
+    } catch {
+      applyQuickFill();
+    } finally {
+      setAiParsing(false);
+    }
   };
 
   const previewUtcIso = date && time ? localWallClockToUtcIso(date, time, timezone) : null;
@@ -203,7 +251,21 @@ export function ReminderFormModal({
               <Button type="button" size="sm" variant="secondary" onClick={applyQuickFill}>
                 Fill
               </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={applyAiQuickFill}
+                disabled={aiParsing || !quickText.trim()}
+                title="Parse with Gemini AI (falls back to local parser if unconfigured or cap reached)"
+              >
+                {aiParsing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5 text-indigo-500" />}
+                AI
+              </Button>
             </div>
+            {parseNote && (
+              <p className="text-[10px] text-zinc-500 dark:text-zinc-400 mt-1.5">{parseNote}</p>
+            )}
           </div>
         )}
 

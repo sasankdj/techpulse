@@ -6,11 +6,12 @@ import {
   Flame,
   Layers,
   ListPlus,
+  Loader2,
   Sparkles,
   StickyNote,
   TrendingUp,
 } from 'lucide-react';
-import type { Article, ImportanceLabel } from '../../types';
+import type { Article, ArticleAiSummary, ImportanceLabel } from '../../types';
 import { cn, formatRelativeTime } from '../../lib/utils';
 import { Badge } from '../ui/Primitives';
 
@@ -49,6 +50,9 @@ export function ArticleCard({
   onOpenCluster,
   onSaveToNote,
   onCreateTask,
+  onAiSummarize,
+  aiSummary,
+  aiLoading = false,
   compact = false,
 }: {
   article: Article;
@@ -57,6 +61,9 @@ export function ArticleCard({
   onOpenCluster?: (clusterId: string) => void;
   onSaveToNote?: (article: Article) => void;
   onCreateTask?: (article: Article) => void;
+  onAiSummarize?: (article: Article) => void;
+  aiSummary?: ArticleAiSummary | null;
+  aiLoading?: boolean;
   compact?: boolean;
 }) {
   const excerpt = article.content_excerpt || article.description;
@@ -153,6 +160,31 @@ export function ArticleCard({
             />
           </div>
         )}
+
+        {/* Optional On-Demand Gemini AI Summary */}
+        {aiSummary && (
+          <div className="mt-3 rounded-lg border border-indigo-500/25 bg-indigo-500/5 p-3 space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-600 dark:text-indigo-400">
+                <Sparkles className="h-3 w-3" />
+                Gemini Summary {aiSummary.cached ? '· Cached' : ''}
+              </span>
+              <span className="text-[10px] font-mono text-zinc-400">{aiSummary.model}</span>
+            </div>
+            {aiSummary.bullets?.length > 0 && (
+              <ul className="list-disc pl-4 space-y-0.5 text-xs text-zinc-700 dark:text-zinc-300">
+                {aiSummary.bullets.map((b, i) => (
+                  <li key={i}>{b}</li>
+                ))}
+              </ul>
+            )}
+            {aiSummary.whyItMatters && (
+              <p className="text-[11px] text-indigo-700 dark:text-indigo-300/90 pt-0.5">
+                <span className="font-medium">Why it matters:</span> {aiSummary.whyItMatters}
+              </p>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Footer Row */}
@@ -179,8 +211,21 @@ export function ArticleCard({
           )}
         </div>
 
-        {(onToggleRead || onToggleBookmark || onSaveToNote || onCreateTask) && (
+        {(onToggleRead || onToggleBookmark || onSaveToNote || onCreateTask || onAiSummarize) && (
           <div className="flex items-center gap-0.5 shrink-0">
+            {onAiSummarize && (
+              <button
+                type="button"
+                disabled={aiLoading}
+                onClick={() => onAiSummarize(article)}
+                title="Summarize with Gemini AI (on-demand & cached)"
+                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] text-indigo-600 dark:text-indigo-400 hover:bg-indigo-500/10 disabled:opacity-50 transition-colors"
+              >
+                {aiLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+                {!compact && <span className="hidden xl:inline">{aiSummary ? 'Hide AI' : 'AI'}</span>}
+              </button>
+            )}
+
             {onSaveToNote && (
               <button
                 type="button"
